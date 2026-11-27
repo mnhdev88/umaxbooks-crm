@@ -327,15 +327,29 @@ export function LeadForm({ lead, agents, onSuccess, userId, userRole, existingLe
     const allPhones = [data.phone?.trim(), ...altPhonesClean.map(p => p.value)].filter(Boolean) as string[]
     const allEmails = [data.email?.trim(), ...altEmailsClean.map(e => e.value)].filter(Boolean) as string[]
 
-    // Duplicate check — only on new leads. Matches any of this lead's numbers or
-    // emails against existing leads' primary columns AND their alt_* arrays.
-    if (!lead) {
+    // Duplicate check. Matches this lead's numbers/emails against other leads'
+    // primary columns AND their alt_* arrays. New leads also match on company name.
+    // Edits only check numbers/emails that are new on this lead (e.g. a GMB re-fill
+    // pulling in a number another lead already has), never the lead itself.
+    const original = new Set(
+      lead
+        ? [lead.phone, lead.email, ...(lead.alt_phones || []).map(p => p.value), ...(lead.alt_emails || []).map(e => e.value)]
+            .filter(Boolean).map(v => String(v).trim().toLowerCase())
+        : [],
+    )
+    const isNew = (v: string) => !original.has(v.toLowerCase())
+    const checkPhones = allPhones.filter(isNew)
+    const checkEmails = allEmails.filter(isNew)
+    // Edits never match the lead against itself (uuid that matches no row on create).
+    const selfId = lead?.id ?? '00000000-0000-0000-0000-000000000000'
+
+    {
       const orFilters: string[] = []
       // Double-quote in-list values so phones like "(555) 123-4567" don't break the filter.
       const quote = (v: string) => `"${v.replace(/"/g, '')}"`
-      if (allPhones.length) orFilters.push(`phone.in.(${allPhones.map(quote).join(',')})`)
-      if (allEmails.length) orFilters.push(`email.in.(${allEmails.map(quote).join(',')})`)
-      if (data.company_name?.trim()) orFilters.push(`company_name.ilike.${data.company_name.trim()}`)
+      if (checkPhones.length) orFilters.push(`phone.in.(${checkPhones.map(quote).join(',')})`)
+      if (checkEmails.length) orFilters.push(`email.in.(${checkEmails.map(quote).join(',')})`)
+      if (!lead && data.company_name?.trim()) orFilters.push(`company_name.ilike.${data.company_name.trim()}`)
 
       let existing: { id: string; company_name: string; phone?: string | null; email?: string | null } | null = null
       if (orFilters.length > 0) {
@@ -343,28 +357,31 @@ export function LeadForm({ lead, agents, onSuccess, userId, userRole, existingLe
           .from('leads')
           .select('id, company_name, phone, email')
           .or(orFilters.join(','))
+          .neq('id', selfId)
           .limit(1)
           .maybeSingle()
         existing = match
       }
       // jsonb containment can't ride inside .or(), so probe the alt arrays per value.
       if (!existing) {
-        for (const p of allPhones) {
+        for (const p of checkPhones) {
           const { data: match } = await supabase
             .from('leads')
             .select('id, company_name')
             .contains('alt_phones', JSON.stringify([{ value: p }]))
+            .neq('id', selfId)
             .limit(1)
             .maybeSingle()
           if (match) { existing = { ...match, phone: p }; break }
         }
       }
       if (!existing) {
-        for (const e of allEmails) {
+        for (const e of checkEmails) {
           const { data: match } = await supabase
             .from('leads')
             .select('id, company_name')
             .contains('alt_emails', JSON.stringify([{ value: e }]))
+            .neq('id', selfId)
             .limit(1)
             .maybeSingle()
           if (match) { existing = { ...match, email: e }; break }
@@ -420,7 +437,14 @@ export function LeadForm({ lead, agents, onSuccess, userId, userRole, existingLe
       onSuccess?.()
       router.refresh()
     } catch (err: any) {
-      setError(err.message)
+      // Unique-index hit the pre-check missed (e.g. same number typed differently in case).
+      const msg: string = err?.message || ''
+      if (err?.code === '23505' || /duplicate key/i.test(msg)) {
+        const field = /phone/i.test(msg) ? 'phone number' : /email/i.test(msg) ? 'email address' : 'details'
+        setError(`Another lead already has this ${field}. Change it or open that lead instead.`)
+      } else {
+        setError(msg)
+      }
     } finally {
       setLoading(false)
     }
