@@ -18,6 +18,7 @@ import { CallWindowBadge } from './CallWindowBadge'
 import { DialButton } from '@/components/dialer/DialButton'
 import { assignableAgents } from '@/lib/leads/assignable'
 import { US_TIMEZONES } from '@/lib/timezone'
+import { phoneKey } from '@/lib/country-codes'
 
 // ── Template download helpers ─────────────────────────────────────────────────
 function downloadCsv(filename: string, rows: string[][]) {
@@ -740,10 +741,14 @@ export function LeadsPageClient({
 
     // Page through existing leads: selects are capped at 1000 rows.
     const known = new Map<string, Set<string>>()
+    // Phone keys (digits only — same rule as the DB index in migration 118), so a
+    // number already on file in another format is caught as a duplicate too.
+    const knownPhones = new Set<string>()
+    const addPhone = (v?: string | null) => { const k = phoneKey(v); if (k.length >= 7) knownPhones.add(k) }
     for (let from = 0; ; from += 1000) {
       const { data, error } = await supabase
         .from('leads')
-        .select('company_name, city')
+        .select('company_name, city, phone, alt_phones')
         .order('id')
         .range(from, from + 999)
       if (error) {
@@ -751,7 +756,11 @@ export function LeadsPageClient({
         setImporting(false)
         return
       }
-      data.forEach(l => rememberLead(known, l.company_name, l.city))
+      data.forEach(l => {
+        rememberLead(known, l.company_name, l.city)
+        addPhone(l.phone)
+        if (Array.isArray(l.alt_phones)) l.alt_phones.forEach((p: { value?: string }) => addPhone(p?.value))
+      })
       if (data.length < 1000) break
     }
 
@@ -773,6 +782,12 @@ export function LeadsPageClient({
       if (altPhones.length) record.alt_phones = altPhones.map(v => ({ value: v, label: 'Other' }))
       if (altEmails.length) record.alt_emails = altEmails.map(v => ({ value: v, label: 'Other' }))
       if (!record.company_name) { err++; log.push(`Row ${i + 2}: Missing company name — skipped`); continue }
+      const rowPhoneKey = phoneKey(record.phone)
+      if (rowPhoneKey.length >= 7 && knownPhones.has(rowPhoneKey)) {
+        dup++
+        log.push(`Row ${i + 2}: Duplicate — phone ${record.phone} is already on another lead (skipped)`)
+        continue
+      }
       if (isKnownLead(known, record.company_name, record.city)) {
         dup++
         log.push(`Row ${i + 2}: Duplicate — ${record.company_name}${record.city ? `, ${record.city}` : ''} already exists (skipped)`)
@@ -796,6 +811,8 @@ export function LeadsPageClient({
       } else {
         ok++
         rememberLead(known, record.company_name, record.city)
+        addPhone(record.phone)
+        altPhones.forEach(addPhone)
         log.push(`Row ${i + 2}: Imported — ${record.company_name}`)
         imported.push({
           lead_id: record.id,

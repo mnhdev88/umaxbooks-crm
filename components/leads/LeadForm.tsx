@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { PhoneInput } from '@/components/ui/PhoneInput'
+import { phoneKey } from '@/lib/country-codes'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Button } from '@/components/ui/Button'
@@ -338,41 +339,45 @@ export function LeadForm({ lead, agents, onSuccess, userId, userRole, existingLe
         : [],
     )
     const isNew = (v: string) => !original.has(v.toLowerCase())
-    const checkPhones = allPhones.filter(isNew)
+    // Phones compare by digits ("(212) 255-0808" = "+1 212-255-0808"), like the DB index.
+    const originalPhoneKeys = new Set(
+      lead ? [lead.phone, ...(lead.alt_phones || []).map(p => p.value)].map(v => phoneKey(v)).filter(Boolean) : [],
+    )
+    const checkPhones = allPhones.filter(p => !originalPhoneKeys.has(phoneKey(p)))
     const checkEmails = allEmails.filter(isNew)
     // Edits never match the lead against itself (uuid that matches no row on create).
     const selfId = lead?.id ?? '00000000-0000-0000-0000-000000000000'
 
     {
+      let existing: { id: string; company_name: string } | null = null
+      let matchedField = 'company name'
+
+      // Phone: digits-only match against every lead's primary + alt phones (migration 118).
+      if (checkPhones.length) {
+        const { data: hits } = await supabase.rpc('lead_phone_conflict', {
+          p_phones: checkPhones, p_exclude: lead?.id ?? null,
+        })
+        const hit = (hits as { id: string; company_name: string }[] | null)?.[0]
+        if (hit) { existing = hit; matchedField = 'phone number' }
+      }
+
       const orFilters: string[] = []
-      // Double-quote in-list values so phones like "(555) 123-4567" don't break the filter.
+      // Double-quote in-list values so they can't break the filter.
       const quote = (v: string) => `"${v.replace(/"/g, '')}"`
-      if (checkPhones.length) orFilters.push(`phone.in.(${checkPhones.map(quote).join(',')})`)
       if (checkEmails.length) orFilters.push(`email.in.(${checkEmails.map(quote).join(',')})`)
       if (!lead && data.company_name?.trim()) orFilters.push(`company_name.ilike.${data.company_name.trim()}`)
 
-      let existing: { id: string; company_name: string; phone?: string | null; email?: string | null } | null = null
-      if (orFilters.length > 0) {
+      if (!existing && orFilters.length > 0) {
         const { data: match } = await supabase
           .from('leads')
-          .select('id, company_name, phone, email')
+          .select('id, company_name, email')
           .or(orFilters.join(','))
           .neq('id', selfId)
           .limit(1)
           .maybeSingle()
-        existing = match
-      }
-      // jsonb containment can't ride inside .or(), so probe the alt arrays per value.
-      if (!existing) {
-        for (const p of checkPhones) {
-          const { data: match } = await supabase
-            .from('leads')
-            .select('id, company_name')
-            .contains('alt_phones', JSON.stringify([{ value: p }]))
-            .neq('id', selfId)
-            .limit(1)
-            .maybeSingle()
-          if (match) { existing = { ...match, phone: p }; break }
+        if (match) {
+          existing = match
+          matchedField = match.email && allEmails.includes(match.email) ? 'email address' : 'company name'
         }
       }
       if (!existing) {
@@ -384,15 +389,11 @@ export function LeadForm({ lead, agents, onSuccess, userId, userRole, existingLe
             .neq('id', selfId)
             .limit(1)
             .maybeSingle()
-          if (match) { existing = { ...match, email: e }; break }
+          if (match) { existing = match; matchedField = 'email address'; break }
         }
       }
 
       if (existing) {
-        const matchedField =
-          existing.phone && allPhones.includes(existing.phone) ? 'phone number' :
-          existing.email && allEmails.includes(existing.email) ? 'email address' :
-          'company name'
         setDupLead({ id: existing.id, company_name: existing.company_name, field: matchedField })
         setLoading(false)
         return

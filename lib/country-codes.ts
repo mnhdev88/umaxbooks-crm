@@ -290,6 +290,15 @@ export function parsePhone(value: string, preferIso: string = DEFAULT_COUNTRY): 
   return { iso: best.iso, national: rest }
 }
 
+/**
+ * Comparison key for duplicate checks — mirrors SQL public.phone_key() (migration 118):
+ * digits only, a leading US "1" dropped from 11 digits. "" when there are no digits.
+ */
+export function phoneKey(value: string | null | undefined): string {
+  const d = (value || '').replace(/\D/g, '')
+  return d.length === 11 && d.startsWith('1') ? d.slice(1) : d
+}
+
 /** Country + national part → stored value ("+1 555 000 0000"); empty number → "". */
 export function joinPhone(iso: string, national: string): string {
   const n = national.trim()
