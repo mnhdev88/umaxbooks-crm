@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { MailX, CheckCircle, AlertCircle } from 'lucide-react'
 
 // Admin kill switch for every email the CRM sends on its own — the scheduled-email
-// queue, the 5-day follow-up drip, the nightly dialer report, the cold-outreach email
+// queue, the email automations, the nightly dialer report, the cold-outreach email
 // after an AI voice call, and the internal demo/payment alerts. Manual sends from
 // Compose, contracts and client invites are unaffected.
 // Reads/writes app_settings.automated_email_enabled via /api/settings/automated-email.
@@ -59,7 +59,7 @@ export function AutomatedEmailSetting() {
       </div>
       <p className="text-slate-400 text-sm mb-5">
         Master switch for every email the CRM sends by itself: the scheduled-email queue,
-        the 5-day follow-up drip, the nightly dialer report, the cold-outreach email after
+        the Email Automations below, the nightly dialer report, the cold-outreach email after
         an AI voice call, and the internal demo &amp; payment alerts. Emails you send by
         hand — Compose, contracts, client invites — are never affected.
       </p>

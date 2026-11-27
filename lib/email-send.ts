@@ -80,6 +80,10 @@ export interface SendLeadEmailParams {
   attachments?: { name: string; url: string }[]
   publicOrigin: string                  // base URL for tracking/unsubscribe links
   existingSendId?: string               // if set, UPDATE this row instead of INSERTing a new one
+  /** Automated sends: leave the agent's unsent draft alone. */
+  keepDraft?: boolean
+  /** Override the activity-log entry, e.g. for automations. */
+  activity?: { action: string; details: string }
 }
 
 export type SendLeadEmailResult =
@@ -99,7 +103,7 @@ export async function sendLeadEmail(params: SendLeadEmailParams): Promise<SendLe
   const {
     service, lead_id, provider_id, sent_by,
     to_email, cc, bcc, subject, html_body,
-    attachments = [], publicOrigin, existingSendId,
+    attachments = [], publicOrigin, existingSendId, keepDraft, activity,
   } = params
 
   const ccEmails  = cc  ? cc.split(',').map((e: string) => e.trim()).filter(Boolean)  : []
@@ -295,12 +299,13 @@ export async function sendLeadEmail(params: SendLeadEmailParams): Promise<SendLe
     const attNames = (attachments as any[]).map((a) => a.name).join(', ')
     await service.from('activity_logs').insert({
       lead_id, user_id: sent_by,
-      action: 'Email Sent to Client',
-      details: `To: ${to_email} · Subject: ${subject}${attNames ? ` · Attachments: ${attNames}` : ''}${cc ? ` · CC: ${cc}` : ''}`,
+      action: activity?.action ?? 'Email Sent to Client',
+      details: activity?.details ?? `To: ${to_email} · Subject: ${subject}${attNames ? ` · Attachments: ${attNames}` : ''}${cc ? ` · CC: ${cc}` : ''}`,
     })
 
-    // Delete draft if exists
-    await service.from('email_drafts').delete().eq('lead_id', lead_id)
+    // Delete draft if exists — the agent's draft was for this email, unless an
+    // automation sent it, in which case the draft is unrelated and must survive.
+    if (!keepDraft) await service.from('email_drafts').delete().eq('lead_id', lead_id)
 
     return { ok: true }
   } catch (err: any) {

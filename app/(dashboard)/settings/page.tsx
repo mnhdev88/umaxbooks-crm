@@ -8,6 +8,7 @@ import { UserManagement } from '@/components/settings/UserManagement'
 import { EmailProviders } from '@/components/settings/EmailProviders'
 import { EmailTemplates } from '@/components/settings/EmailTemplates'
 import { AutomatedEmailSetting } from '@/components/settings/AutomatedEmailSetting'
+import { EmailAutomations } from '@/components/settings/EmailAutomations'
 import { GmailSyncSetting } from '@/components/settings/GmailSyncSetting'
 import { CallTargetSetting } from '@/components/settings/CallTargetSetting'
 import { CallWindowSetting } from '@/components/settings/CallWindowSetting'
@@ -97,6 +98,7 @@ export default async function SettingsPage({
       content: (
         <>
           <AutomatedEmailSetting />
+          <EmailAutomations />
           <EmailProviders />
           <GmailSyncSetting />
           <EmailTemplates />

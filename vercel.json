@@ -5,8 +5,8 @@
       "schedule": "0 9 * * *"
     },
     {
-      "path": "/api/cron/followup-check",
-      "schedule": "0 8 * * *"
+      "path": "/api/cron/email-automations",
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/send-scheduled-emails",

@@ -90,7 +90,7 @@ export async function sendEmail({ to, subject, html, attachments }: SendEmailOpt
 // automated-email kill switch and reports back as not-sent when it's off.
 // ────────────────────────────────────────────────────────────────────────────
 
-interface TemplateLead {
+export interface TemplateLead {
   id: string
   name: string | null
   company_name: string | null
@@ -178,51 +178,7 @@ export async function sendTemplateEmailToLead(opts: {
 
   if (!template) return { sent: false, error: `template "${templateName}" not found` }
 
-  // Resolve the lead's assigned agent for {{agent_*}} placeholders. Callers may pass
-  // assigned_agent_id; otherwise look it up. Falls back to agency defaults if none.
-  let agent: TemplateAgent | null = null
-  try {
-    let agentId = lead.assigned_agent_id
-    if (agentId === undefined) {
-      const { data } = await supabase
-        .from('leads')
-        .select('assigned_agent_id')
-        .eq('id', lead.id)
-        .maybeSingle()
-      agentId = data?.assigned_agent_id ?? null
-    }
-    if (agentId) {
-      const { data } = await supabase
-        .from('profiles')
-        .select('full_name, email')
-        .eq('id', agentId)
-        .maybeSingle()
-      agent = data
-    }
-  } catch (e) {
-    console.error('[email] sendTemplateEmailToLead: agent lookup failed, using agency defaults', e)
-  }
-
-  // Approved demo link for {{demo_url}} — latest approved project_approvals row.
-  // Blank when the lead has no approved demo, so the templates fall back cleanly.
-  let demoUrl = ''
-  try {
-    const { data } = await supabase
-      .from('project_approvals')
-      .select('demo_url')
-      .eq('lead_id', lead.id)
-      .eq('status', 'approved')
-      .not('demo_url', 'is', null)
-      .order('approved_at', { ascending: false, nullsFirst: false })
-      .limit(1)
-      .maybeSingle()
-    demoUrl = data?.demo_url || ''
-  } catch (e) {
-    console.error('[email] sendTemplateEmailToLead: demo_url lookup failed', e)
-  }
-
-  const subject = fillPlaceholders(template.subject || '', lead, agent, demoUrl)
-  const html    = fillPlaceholders(template.html_body || '', lead, agent, demoUrl)
+  const { subject, html } = await renderTemplateForLead(supabase, template, lead)
 
   const { error } = await sendEmail({ to: lead.email, subject, html })
   if (error) return { sent: false, error }
@@ -261,4 +217,63 @@ export async function sendTemplateEmailToLead(opts: {
   }
 
   return { sent: true }
+}
+
+/**
+ * Render a template's subject and body for one lead: lead fields, the assigned agent
+ * ({{agent_*}}, agency defaults when unassigned) and the latest approved demo link.
+ * Shared by the post-call outreach and the email-automations cron.
+ */
+export async function renderTemplateForLead(
+  supabase: ReturnType<typeof createServiceClient>,
+  template: { subject: string | null; html_body: string | null },
+  lead: TemplateLead,
+): Promise<{ subject: string; html: string }> {
+  // Resolve the lead's assigned agent for {{agent_*}} placeholders. Callers may pass
+  // assigned_agent_id; otherwise look it up. Falls back to agency defaults if none.
+  let agent: TemplateAgent | null = null
+  try {
+    let agentId = lead.assigned_agent_id
+    if (agentId === undefined) {
+      const { data } = await supabase
+        .from('leads')
+        .select('assigned_agent_id')
+        .eq('id', lead.id)
+        .maybeSingle()
+      agentId = data?.assigned_agent_id ?? null
+    }
+    if (agentId) {
+      const { data } = await supabase
+        .from('profiles')
+        .select('full_name, email')
+        .eq('id', agentId)
+        .maybeSingle()
+      agent = data
+    }
+  } catch (e) {
+    console.error('[email] renderTemplateForLead: agent lookup failed, using agency defaults', e)
+  }
+
+  // Approved demo link for {{demo_url}} — latest approved project_approvals row.
+  // Blank when the lead has no approved demo, so the templates fall back cleanly.
+  let demoUrl = ''
+  try {
+    const { data } = await supabase
+      .from('project_approvals')
+      .select('demo_url')
+      .eq('lead_id', lead.id)
+      .eq('status', 'approved')
+      .not('demo_url', 'is', null)
+      .order('approved_at', { ascending: false, nullsFirst: false })
+      .limit(1)
+      .maybeSingle()
+    demoUrl = data?.demo_url || ''
+  } catch (e) {
+    console.error('[email] renderTemplateForLead: demo_url lookup failed', e)
+  }
+
+  return {
+    subject: fillPlaceholders(template.subject || '', lead, agent, demoUrl),
+    html:    fillPlaceholders(template.html_body || '', lead, agent, demoUrl),
+  }
 }

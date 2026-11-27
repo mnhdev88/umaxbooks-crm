@@ -62,7 +62,12 @@ export function EmailTemplates() {
   async function remove(id: string) {
     if (!confirm('Delete this template?')) return
     const { error } = await supabase.from('email_templates').delete().eq('id', id)
-    if (error) { toast.error('Could not delete template.'); return }
+    if (error) {
+      toast.error(error.code === '23503'
+        ? 'This template is used by an email automation. Change or delete that automation first.'
+        : 'Could not delete template.')
+      return
+    }
     load()
   }
 
