@@ -114,7 +114,9 @@ export default async function LeadsPage({ searchParams }: PageProps) {
     }
     if (srcF)     q = q.eq('source', srcF)
     if (statusF)  q = q.eq('status', statusF)
-    if (assignee) q = q.eq('assigned_agent_id', assignee)
+    // 'unassigned' = leads with no agent assigned yet.
+    if (assignee === 'unassigned') q = q.is('assigned_agent_id', null)
+    else if (assignee)             q = q.eq('assigned_agent_id', assignee)
     if (stateF)   q = q.eq('state', stateF)
     // Lead's local time zone (generated from zip_code); 'none' = ZIP couldn't be mapped.
     if (tzF === 'none') q = q.is('timezone', null)

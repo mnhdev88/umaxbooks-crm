@@ -736,6 +736,7 @@ export function LeadsPageClient({
     const fileName = csvFile?.name || 'an uploaded file'
 
     const { slugify } = await import('@/lib/utils')
+    const importAssignSelf = profile.role === 'agent' || profile.role === 'sales_agent'
 
     // Page through existing leads: selects are capped at 1000 rows.
     const known = new Map<string, Set<string>>()
@@ -757,6 +758,9 @@ export function LeadsPageClient({
     for (let i = 0; i < csvRows.length; i++) {
       const row = csvRows[i]
       const record: Record<string, any> = { source: 'GMB', status: 'New', priority: 'Normal', created_by: userId }
+      // An agent's bulk import stays with that agent. Setting it explicitly skips the
+      // round-robin trigger (migration 046), which only fires when no agent is set.
+      if (importAssignSelf) record.assigned_agent_id = userId
       // Several columns can map to alt_phone / alt_email — collect them all.
       const altPhones: string[] = []
       const altEmails: string[] = []
@@ -914,7 +918,7 @@ export function LeadsPageClient({
         {[
           { key: 'src',      val: filters.src,      opts: ['GMB','Facebook','LinkedIn','WhatsApp','Referral','Cold Call','Website Form','Other'], placeholder: 'All Sources' },
           { key: 'status',   val: filters.status,   opts: STATUSES, placeholder: 'All Status' },
-          { key: 'assignee', val: filters.assignee, opts: agents.map(a => a.id), labels: agents.map(a => a.full_name), placeholder: 'All Agents' },
+          { key: 'assignee', val: filters.assignee, opts: ['unassigned', ...agents.map(a => a.id)], labels: ['Unassigned', ...agents.map(a => a.full_name)], placeholder: 'All Agents' },
           { key: 'state',    val: filters.state,    opts: states as string[], placeholder: 'All States' },
           { key: 'tz',       val: filters.tz,       opts: [...US_TIMEZONES.map(t => t.tz), 'none'], labels: [...US_TIMEZONES.map(t => t.label), 'No Time Zone (ZIP unknown)'], placeholder: 'All Time Zones' },
         ].map((f, i) => (
