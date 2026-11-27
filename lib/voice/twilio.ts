@@ -71,8 +71,9 @@ export function mintVoiceToken(userId: string, ttlSeconds = 3600): string {
 /** Normalise a US phone number to E.164 (+1XXXXXXXXXX). Mirrors bland.ts. */
 export function toE164US(raw: string): string {
   const trimmed = raw.trim()
-  if (trimmed.startsWith('+')) return trimmed
   const digits = trimmed.replace(/\D/g, '')
+  // Already international ("+44 20 7946 0000") — keep the code, drop the formatting.
+  if (trimmed.startsWith('+')) return `+${digits}`
   if (digits.length === 10) return `+1${digits}`
   if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`
   return `+${digits}`

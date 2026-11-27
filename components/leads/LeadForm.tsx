@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
+import { PhoneInput } from '@/components/ui/PhoneInput'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Button } from '@/components/ui/Button'
@@ -446,14 +447,26 @@ export function LeadForm({ lead, agents, onSuccess, userId, userRole, existingLe
             >
               {ALT_LABELS.map(l => <option key={l}>{l}</option>)}
             </select>
-            <input
-              type={kind === 'email' ? 'email' : 'tel'}
-              value={item.value}
-              onChange={e => setItems(items.map((it, j) => (j === i ? { ...it, value: e.target.value } : it)))}
-              placeholder={kind === 'email' ? 'second@company.com' : '+1 555 000 0001'}
-              aria-label={`Additional ${kind}`}
-              className={cn(F, 'flex-1 min-w-0')}
-            />
+            {kind === 'phone' ? (
+              <div className="flex-1 min-w-0">
+                <PhoneInput
+                  value={item.value}
+                  onChange={v => setItems(items.map((it, j) => (j === i ? { ...it, value: v } : it)))}
+                  className={F}
+                  placeholder="555 000 0001"
+                  aria-label="Additional phone"
+                />
+              </div>
+            ) : (
+              <input
+                type="email"
+                value={item.value}
+                onChange={e => setItems(items.map((it, j) => (j === i ? { ...it, value: e.target.value } : it)))}
+                placeholder="second@company.com"
+                aria-label={`Additional ${kind}`}
+                className={cn(F, 'flex-1 min-w-0')}
+              />
+            )}
             <button
               type="button"
               onClick={() => setItems(items.filter((_, j) => j !== i))}
@@ -620,7 +633,12 @@ export function LeadForm({ lead, agents, onSuccess, userId, userRole, existingLe
         </div>
         <div>
           <label className={L}>Phone Number</label>
-          <input {...register('phone')} type="tel" className={F} placeholder="+1 555 000 0000" />
+          <PhoneInput
+            value={watch('phone') || ''}
+            onChange={v => setValue('phone', v, { shouldDirty: true })}
+            className={F}
+            aria-label="Phone number"
+          />
           {renderAltRows('phone')}
         </div>
         <div>
@@ -777,7 +795,12 @@ export function LeadForm({ lead, agents, onSuccess, userId, userRole, existingLe
         </div>
         <div>
           <label className={L}>WhatsApp Number</label>
-          <input {...register('whatsapp_number')} type="tel" className={F} placeholder="+1 555 000 0000" />
+          <PhoneInput
+            value={watch('whatsapp_number') || ''}
+            onChange={v => setValue('whatsapp_number', v, { shouldDirty: true })}
+            className={F}
+            aria-label="WhatsApp number"
+          />
         </div>
       </div>
 
