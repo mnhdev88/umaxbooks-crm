@@ -258,6 +258,7 @@ export function ComposeModal({
     const replacePlaceholders = (str: string) => {
       const pairs: [string, string][] = [
         ['{{client_name}}',    leadName      || 'there'],
+        ['{{first_name}}',     (leadName || '').trim().split(/\s+/)[0] || 'there'],
         ['{{business_name}}',  businessName  || 'your business'],
         ['{{company_name}}',   businessName  || 'your business'],
         ['{{business_type}}',  businessType  || ''],
