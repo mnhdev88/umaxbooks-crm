@@ -2,54 +2,82 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Lead } from '@/types'
-import { ClipboardList, Download, Eye, Loader2, Pencil, RotateCcw, Save, ListChecks } from 'lucide-react'
+import { ClipboardList, Download, Eye, ListChecks, Loader2, Pencil, Plus, RotateCcw, Save, X } from 'lucide-react'
 import {
-  CONTRACT_PACKAGES, FALLBACK_PACKAGE_DEFAULTS, DEFAULT_SCOPE_ITEMS,
-  sanitizeScopeItems, type PackageDefaults,
+  buildScopeHtml, downloadScopePdf, SCOPE_DEFAULTS, DEFAULT_BUILD_ITEMS, sanitizeBuildItems,
+  type BuildItem, type ScopeDoc,
+} from '@/lib/scope-pdf'
+import {
+  CONTRACT_PACKAGES, FALLBACK_PACKAGE_DEFAULTS, sanitizeScopeItems, type PackageDefaults,
 } from '@/lib/contract-plan'
 import { ScopeItemsEditor } from '@/components/contracts/ScopeItemsEditor'
-import { buildScopeHtml, downloadScopePdf, type ScopeDoc } from '@/lib/scope-pdf'
 import { formatDate } from '@/lib/utils'
 
 interface Props {
   lead: Lead
 }
 
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
 const EMPTY: ScopeDoc = {
   business_name: '', contact_person: '', address: '', city: '', state: '', zip_code: '',
-  phone: '', client_email: '', package: '', project_name: '', start_date: '',
-  delivery_timeline: '', scope_items: [...DEFAULT_SCOPE_ITEMS], notes: '',
+  phone: '', client_email: '', domain: '', preview_url: '', account_manager: '',
+  keyword_count:  String(SCOPE_DEFAULTS.keyword_count),
+  golive_window:  SCOPE_DEFAULTS.golive_window,
+  price_home:     String(SCOPE_DEFAULTS.price_home),
+  price_per_page: String(SCOPE_DEFAULTS.price_per_page),
+  price_cpanel:   String(SCOPE_DEFAULTS.price_cpanel),
+  doc_date: '', notes: '',
+  package: '', project_name: '', start_date: '', delivery_timeline: '',
+  build_items: DEFAULT_BUILD_ITEMS.map(r => ({ ...r })), scope_items: [],
 }
 
-/** API row (nulls, jsonb) → form state (strings, string[]). */
+/** API row (nulls, numerics) → form state (strings). Rows saved before the
+ *  Novelio layout have no keyword/go-live/price values, so they get defaults. */
 function toDoc(row: Record<string, unknown> | null | undefined): ScopeDoc {
   const s = (v: unknown) => (typeof v === 'string' ? v : '')
-  const items = sanitizeScopeItems(row?.scope_items)
+  const n = (v: unknown, def: number) => {
+    const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
+    return String(Number.isFinite(x) ? x : def)
+  }
+  const build = sanitizeBuildItems(row?.build_items)
   return {
     business_name: s(row?.business_name), contact_person: s(row?.contact_person),
     address: s(row?.address), city: s(row?.city), state: s(row?.state), zip_code: s(row?.zip_code),
-    phone: s(row?.phone), client_email: s(row?.client_email), package: s(row?.package),
-    project_name: s(row?.project_name), start_date: s(row?.start_date),
+    phone: s(row?.phone), client_email: s(row?.client_email),
+    domain:          s(row?.domain),
+    preview_url:     s(row?.preview_url),
+    account_manager: s(row?.account_manager),
+    keyword_count:   n(row?.keyword_count,  SCOPE_DEFAULTS.keyword_count),
+    golive_window:   s(row?.golive_window) || SCOPE_DEFAULTS.golive_window,
+    price_home:      n(row?.price_home,     SCOPE_DEFAULTS.price_home),
+    price_per_page:  n(row?.price_per_page, SCOPE_DEFAULTS.price_per_page),
+    price_cpanel:    n(row?.price_cpanel,   SCOPE_DEFAULTS.price_cpanel),
+    doc_date:        s(row?.doc_date) || todayIso(),
+    notes:           s(row?.notes),
+    package:           s(row?.package),
+    project_name:      s(row?.project_name),
+    start_date:        s(row?.start_date),
     delivery_timeline: s(row?.delivery_timeline),
-    scope_items: items.length ? items : [...DEFAULT_SCOPE_ITEMS],
-    notes: s(row?.notes),
+    build_items:       build.length ? build : DEFAULT_BUILD_ITEMS.map(r => ({ ...r })),
+    scope_items:       sanitizeScopeItems(row?.scope_items),
   }
 }
 
 export function ScopeTab({ lead }: Props) {
-  const [doc, setDoc]           = useState<ScopeDoc>(EMPTY)
+  const [doc, setDoc]             = useState<ScopeDoc>(EMPTY)
   const [savedJson, setSavedJson] = useState<string | null>(null)   // null = never saved
   const [updatedAt, setUpdatedAt] = useState<string | null>(null)
-  const [source, setSource]     = useState<'contract' | 'lead' | null>(null)
-  const [loading, setLoading]   = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [saving, setSaving]     = useState(false)
-  const [pdfBusy, setPdfBusy]   = useState(false)
-  const [error, setError]       = useState('')
-  const [notice, setNotice]     = useState('')
-  const [mode, setMode]         = useState<'edit' | 'preview'>('edit')
+  const [prefilled, setPrefilled] = useState<'contract' | 'lead' | null>(null)
   const [pkgDefaults, setPkgDefaults] = useState<PackageDefaults>(FALLBACK_PACKAGE_DEFAULTS)
   const [scopeTouched, setScopeTouched] = useState(false)
+  const [loading, setLoading]     = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [saving, setSaving]       = useState(false)
+  const [pdfBusy, setPdfBusy]     = useState(false)
+  const [error, setError]         = useState('')
+  const [notice, setNotice]       = useState('')
+  const [mode, setMode]           = useState<'edit' | 'preview'>('edit')
 
   async function load() {
     setLoading(true)
@@ -63,12 +91,12 @@ export function ScopeTab({ lead }: Props) {
       if (json.saved) {
         setSavedJson(JSON.stringify(d))
         setUpdatedAt(json.scope.updated_at ?? null)
-        setSource(null)
+        setPrefilled(null)
         setScopeTouched(true)   // a saved list is deliberate; don't overwrite on package change
       } else {
         setSavedJson(null)
         setUpdatedAt(null)
-        setSource(json.source ?? 'lead')
+        setPrefilled(json.source === 'contract' ? 'contract' : 'lead')
         setScopeTouched(json.source === 'contract')
       }
     } catch (e) {
@@ -96,18 +124,14 @@ export function ScopeTab({ lead }: Props) {
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => setDoc(d => ({ ...d, [k]: e.target.value }))
 
-  const packageScope = pkgDefaults[doc.package]?.scope?.length
-    ? pkgDefaults[doc.package].scope
-    : DEFAULT_SCOPE_ITEMS
-
   function onPackageChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const pkg = e.target.value
-    const def = pkgDefaults[pkg]?.scope
+    const def = pkgDefaults[pkg]?.scope ?? []
     setDoc(d => ({
       ...d,
       package: pkg,
       // Follow the package until the rep has edited the list themselves.
-      scope_items: !scopeTouched && def?.length ? [...def] : d.scope_items,
+      scope_items: scopeTouched ? d.scope_items : [...def],
     }))
   }
 
@@ -117,15 +141,29 @@ export function ScopeTab({ lead }: Props) {
   }
 
   function resetScope() {
-    setDoc(d => ({ ...d, scope_items: [...packageScope] }))
+    setDoc(d => ({ ...d, scope_items: [...(pkgDefaults[d.package]?.scope ?? [])] }))
     setScopeTouched(false)
+  }
+
+  function setBuild(items: BuildItem[]) {
+    setDoc(d => ({ ...d, build_items: items }))
   }
 
   async function save() {
     setError('')
     setNotice('')
-    if (sanitizeScopeItems(doc.scope_items).length === 0) {
-      return setError('Add at least one line to the scope of work.')
+    const kw = Number(doc.keyword_count)
+    if (!Number.isInteger(kw) || kw < 1 || kw > 100) {
+      return setError('Local keywords must be a whole number from 1 to 100.')
+    }
+    for (const k of ['price_home', 'price_per_page', 'price_cpanel'] as const) {
+      const n = Number(doc[k])
+      if (doc[k].trim() === '' || !Number.isFinite(n) || n < 0) {
+        return setError('Enter a valid amount for every price.')
+      }
+    }
+    if (sanitizeBuildItems(doc.build_items).length === 0) {
+      return setError('Add at least one row to “What we build for you”.')
     }
     setSaving(true)
     try {
@@ -140,7 +178,7 @@ export function ScopeTab({ lead }: Props) {
       setDoc(d)
       setSavedJson(JSON.stringify(d))
       setUpdatedAt(json.scope.updated_at ?? null)
-      setSource(null)
+      setPrefilled(null)
       setNotice('Saved.')
     } catch (e) {
       setError(errMsg(e) || 'Could not save')
@@ -227,11 +265,11 @@ export function ScopeTab({ lead }: Props) {
         </div>
       </div>
 
-      {source && (
+      {prefilled && (
         <p className="text-xs text-slate-500">
-          {source === 'contract'
-            ? 'Pre-filled from the latest contract sent to this lead. Review it and save.'
-            : 'Pre-filled from the lead details. Choose a package, adjust the scope, and save.'}
+          {prefilled === 'contract'
+            ? 'Pre-filled from the latest contract, the lead’s demo link and its assigned agent. Check the details and save.'
+            : 'Pre-filled from the lead, its latest demo link and its assigned agent. Check the details and save.'}
         </p>
       )}
 
@@ -250,7 +288,7 @@ export function ScopeTab({ lead }: Props) {
       ) : (
         <div className="space-y-6">
           <section>
-            <SectionTitle>1 · Client Information</SectionTitle>
+            <SectionTitle>1 · Your details</SectionTitle>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Business Name"  value={doc.business_name}  onChange={set('business_name')} />
               <Field label="Contact Person" value={doc.contact_person} onChange={set('contact_person')} />
@@ -259,12 +297,14 @@ export function ScopeTab({ lead }: Props) {
               <Field label="State"          value={doc.state}          onChange={set('state')} placeholder="e.g. NJ" />
               <Field label="ZIP Code"       value={doc.zip_code}       onChange={set('zip_code')} />
               <Field label="Phone"          value={doc.phone}          onChange={set('phone')} />
-              <Field label="Email"          value={doc.client_email}   onChange={set('client_email')} type="email" className="sm:col-span-2" />
+              <Field label="Email"          value={doc.client_email}   onChange={set('client_email')} type="email" />
+              <Field label="Domain (web address)" value={doc.domain}   onChange={set('domain')} placeholder="Blank shows “existing or new domain”" />
             </div>
+            <p className="text-[11px] text-slate-600 mt-2">Hosting and SSL (free for 1 year) are listed automatically.</p>
           </section>
 
           <section>
-            <SectionTitle>2 · Service Details</SectionTitle>
+            <SectionTitle>Service details</SectionTitle>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
                 <FieldLabel>Package</FieldLabel>
@@ -273,7 +313,7 @@ export function ScopeTab({ lead }: Props) {
                   onChange={onPackageChange}
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-orange-500"
                 >
-                  <option value="">— Select a package —</option>
+                  <option value="">— No package —</option>
                   {CONTRACT_PACKAGES.map(p => <option key={p}>{p}</option>)}
                 </select>
               </div>
@@ -281,43 +321,116 @@ export function ScopeTab({ lead }: Props) {
               <Field label="Start Date"             value={doc.start_date}        onChange={set('start_date')} type="date" />
               <Field label="Delivery Timeline"      value={doc.delivery_timeline} onChange={set('delivery_timeline')} placeholder="e.g. 14 days" />
             </div>
-            <p className="text-[11px] text-slate-600 mt-2">Hosting and SSL (1 year each) are listed on the document automatically.</p>
+            <p className="text-[11px] text-slate-600 mt-2">Filled values show in section 1 of the document; blank ones are left out.</p>
           </section>
 
           <section>
-            <SectionTitle>3 · Scope of Services</SectionTitle>
-            <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <ListChecks size={14} className="text-orange-400" />
-                <p className="text-xs font-semibold text-slate-300">What this package includes</p>
-                <button
-                  type="button"
-                  onClick={resetScope}
-                  className="ml-auto flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-orange-400 transition-colors"
-                >
-                  <RotateCcw size={11} /> Reset to package default
-                </button>
-              </div>
-              <ScopeItemsEditor items={doc.scope_items} onChange={editScope} variant="modal" />
-              <div>
-                <FieldLabel>Notes &amp; Special Requirements</FieldLabel>
-                <textarea
-                  value={doc.notes}
-                  onChange={set('notes')}
-                  rows={4}
-                  maxLength={4000}
-                  placeholder="Pages, features, integrations, anything specific to this client…"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-orange-500 placeholder-slate-600 resize-y"
-                />
+            <SectionTitle>2 · What we build for you</SectionTitle>
+            <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-4">
+              <BuildItemsEditor items={doc.build_items} onChange={setBuild} />
+
+              <div className="border-t border-slate-700 pt-4 space-y-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <ListChecks size={14} className="text-orange-400" />
+                  <p className="text-xs font-semibold text-slate-300">
+                    Included in your package{doc.package ? `: ${doc.package}` : ''}
+                  </p>
+                  {doc.package && (
+                    <button
+                      type="button"
+                      onClick={resetScope}
+                      className="ml-auto flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-orange-400 transition-colors"
+                    >
+                      <RotateCcw size={11} /> Reset to package default
+                    </button>
+                  )}
+                </div>
+                <ScopeItemsEditor items={doc.scope_items} onChange={editScope} variant="modal" />
+                <p className="text-[11px] text-slate-600">Listed under the table. Leave empty to show only the rows above.</p>
               </div>
             </div>
           </section>
 
+          <section>
+            <SectionTitle>Document details</SectionTitle>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Date"            value={doc.doc_date}        onChange={set('doc_date')} type="date" />
+              <Field label="Account Manager" value={doc.account_manager} onChange={set('account_manager')} placeholder="Shown under “A real person to call”" />
+              <Field label="Preview Link"    value={doc.preview_url}     onChange={set('preview_url')} placeholder="https://…" className="sm:col-span-2" />
+              <Field label="Local Keywords (at least)" value={doc.keyword_count} onChange={set('keyword_count')} type="number" min={1} max={100} step={1} />
+              <Field label="Go-live Window"  value={doc.golive_window}   onChange={set('golive_window')} placeholder="e.g. 24–48 hours" />
+            </div>
+          </section>
+
+          <section>
+            <SectionTitle>7 · Payment (one-time prices, USD)</SectionTitle>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Field label="Home Page"            value={doc.price_home}     onChange={set('price_home')}     type="number" min={0} step={0.01} />
+              <Field label="Each Additional Page" value={doc.price_per_page} onChange={set('price_per_page')} type="number" min={0} step={0.01} />
+              <Field label="cPanel Access"        value={doc.price_cpanel}   onChange={set('price_cpanel')}   type="number" min={0} step={0.01} />
+            </div>
+          </section>
+
+          <section>
+            <SectionTitle>Specific to this website (optional)</SectionTitle>
+            <textarea
+              value={doc.notes}
+              onChange={set('notes')}
+              rows={4}
+              maxLength={4000}
+              placeholder="Extra pages, features or anything specific to this client. Shown under “What we build for you”."
+              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-orange-500 placeholder-slate-600 resize-y"
+            />
+          </section>
+
           <p className="text-[11px] text-slate-600">
-            The document also includes the standard refund, hosting &amp; SSL renewal, additional work and
-            client responsibility terms. Use Preview to see it exactly as the PDF.
+            Everything else (growth-partner list, how it works, commitments, content, hosting &amp; SSL,
+            after launch and the signature block) is standard text. Use Preview to see it exactly as the PDF.
           </p>
         </div>
+      )}
+    </div>
+  )
+}
+
+function BuildItemsEditor({ items, onChange }: { items: BuildItem[]; onChange: (items: BuildItem[]) => void }) {
+  const input = 'w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-orange-500 placeholder-slate-600'
+  const update = (i: number, k: keyof BuildItem, v: string) =>
+    onChange(items.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <p className="text-xs font-semibold text-slate-300">Service / what it means for you</p>
+        <button
+          type="button"
+          onClick={() => onChange(DEFAULT_BUILD_ITEMS.map(r => ({ ...r })))}
+          className="ml-auto flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-orange-400 transition-colors"
+        >
+          <RotateCcw size={11} /> Reset to standard rows
+        </button>
+      </div>
+      {items.map((r, i) => (
+        <div key={i} className="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] gap-2 items-start">
+          <input value={r.service} onChange={e => update(i, 'service', e.target.value)} placeholder="Service" maxLength={120} className={input} aria-label={`Service ${i + 1}`} />
+          <input value={r.detail}  onChange={e => update(i, 'detail',  e.target.value)} placeholder="What it means for the client" maxLength={300} className={input} aria-label={`Description ${i + 1}`} />
+          <button
+            type="button"
+            onClick={() => onChange(items.filter((_, j) => j !== i))}
+            className="justify-self-end p-2 text-slate-500 hover:text-red-400 transition-colors"
+            aria-label={`Remove row ${i + 1}`}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ))}
+      {items.length < 30 && (
+        <button
+          type="button"
+          onClick={() => onChange([...items, { service: '', detail: '' }])}
+          className="flex items-center gap-1 text-xs font-medium text-orange-400 hover:text-orange-300 transition-colors"
+        >
+          <Plus size={13} /> Add row
+        </button>
       )}
     </div>
   )
@@ -336,7 +449,7 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 }
 
 function Field({
-  label, value, onChange, type = 'text', placeholder = '', className = '',
+  label, value, onChange, type = 'text', placeholder = '', className = '', min, max, step,
 }: {
   label: string
   value: string
@@ -344,6 +457,9 @@ function Field({
   type?: string
   placeholder?: string
   className?: string
+  min?: number
+  max?: number
+  step?: number
 }) {
   return (
     <div className={className}>
@@ -353,6 +469,9 @@ function Field({
         value={value}
         onChange={onChange}
         placeholder={placeholder}
+        min={min}
+        max={max}
+        step={step}
         className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-orange-500 placeholder-slate-600"
       />
     </div>

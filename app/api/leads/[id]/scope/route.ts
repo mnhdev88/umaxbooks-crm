@@ -1,18 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { sanitizeScopeItems, DEFAULT_SCOPE_ITEMS, CONTRACT_PACKAGES } from '@/lib/contract-plan'
+import { SCOPE_DEFAULTS, DEFAULT_BUILD_ITEMS, sanitizeBuildItems } from '@/lib/scope-pdf'
+import { sanitizeScopeItems, CONTRACT_PACKAGES } from '@/lib/contract-plan'
 
 // Same roles as the Contract tab / contracts API.
 const CAN_EDIT = ['admin', 'sales_agent', 'sales_manager']
 
 const TEXT_FIELDS = [
   'business_name', 'contact_person', 'address', 'city', 'state', 'zip_code',
-  'phone', 'client_email', 'package', 'project_name', 'delivery_timeline',
+  'phone', 'client_email', 'domain', 'preview_url', 'account_manager', 'golive_window',
+  'package', 'project_name', 'delivery_timeline',
 ] as const
+
+const PRICE_FIELDS = ['price_home', 'price_per_page', 'price_cpanel'] as const
 
 const MAX_TEXT  = 300
 const MAX_NOTES = 4000
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
 
 /**
  * Role check plus lead visibility. The lead is read with the caller's own
@@ -30,7 +36,7 @@ async function authorize(leadId: string) {
 
   const { data: lead } = await supabase
     .from('leads')
-    .select('id, company_name, name, address, city, state, zip_code, phone, email, website_url')
+    .select('id, company_name, name, address, city, state, zip_code, phone, email, website_url, assigned_agent_id')
     .eq('id', leadId)
     .maybeSingle()
   if (!lead) return { error: NextResponse.json({ error: 'Lead not found' }, { status: 404 }) }
@@ -57,50 +63,62 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   }
   if (saved) return NextResponse.json({ scope: saved, saved: true })
 
-  // Nothing saved yet: start from the latest contract if one was sent (it holds
-  // what was already agreed), otherwise from the lead itself.
-  const { data: contract } = await service
-    .from('contracts')
-    .select('business_name, contact_person, address, city, state, zip_code, phone, client_email, package, project_name, start_date, delivery_timeline, scope_items')
-    .eq('lead_id', id)
-    .neq('status', 'cancelled')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  if (contract) {
-    const items = sanitizeScopeItems(contract.scope_items)
-    return NextResponse.json({
-      saved: false,
-      source: 'contract',
-      scope: {
-        ...contract,
-        // A retired package name would fail validation on save.
-        package:     CONTRACT_PACKAGES.includes(contract.package ?? '') ? contract.package : '',
-        scope_items: items.length ? items : [...DEFAULT_SCOPE_ITEMS],
-        notes:       '',
-      },
-    })
-  }
+  // Nothing saved yet: pre-fill from the lead, its latest demo (the preview
+  // link), its assigned agent (the account manager) and, when one was sent,
+  // its latest contract (package, project, dates and the package's lines).
+  const [{ data: demo }, { data: agent }, { data: contract }] = await Promise.all([
+    service
+      .from('demos')
+      .select('temp_url')
+      .eq('lead_id', id)
+      .not('temp_url', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    lead.assigned_agent_id
+      ? service.from('profiles').select('full_name').eq('id', lead.assigned_agent_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    service
+      .from('contracts')
+      .select('business_name, contact_person, address, city, state, zip_code, phone, client_email, package, project_name, start_date, delivery_timeline, scope_items')
+      .eq('lead_id', id)
+      .neq('status', 'cancelled')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ])
+  const c = contract as Record<string, unknown> | null
+  const cs = (k: string) => (typeof c?.[k] === 'string' && (c[k] as string).trim() ? (c[k] as string) : '')
 
   return NextResponse.json({
     saved: false,
-    source: 'lead',
+    source: c ? 'contract' : 'lead',
     scope: {
-      business_name:     lead.company_name || '',
-      contact_person:    lead.name || '',
-      address:           lead.address || '',
-      city:              lead.city || '',
-      state:             lead.state || '',
-      zip_code:          lead.zip_code || '',
-      phone:             lead.phone || '',
-      client_email:      lead.email || '',
-      package:           '',
-      project_name:      (lead.website_url || '').replace(/^https?:\/\//, '').replace(/\/$/, ''),
-      start_date:        null,
-      delivery_timeline: '',
-      scope_items:       [...DEFAULT_SCOPE_ITEMS],
-      notes:             '',
+      business_name:   cs('business_name')  || lead.company_name || '',
+      contact_person:  cs('contact_person') || lead.name || '',
+      address:         cs('address')        || lead.address || '',
+      city:            cs('city')           || lead.city || '',
+      state:           cs('state')          || lead.state || '',
+      zip_code:        cs('zip_code')       || lead.zip_code || '',
+      phone:           cs('phone')          || lead.phone || '',
+      client_email:    cs('client_email')   || lead.email || '',
+      // A retired package name would fail validation on save.
+      package:           CONTRACT_PACKAGES.includes(cs('package')) ? cs('package') : '',
+      project_name:      cs('project_name'),
+      start_date:        cs('start_date') || null,
+      delivery_timeline: cs('delivery_timeline'),
+      scope_items:       c ? sanitizeScopeItems(c.scope_items) : [],
+      build_items:       [...DEFAULT_BUILD_ITEMS],
+      domain:          (lead.website_url || '').replace(/^https?:\/\//, '').replace(/\/$/, ''),
+      preview_url:     demo?.temp_url || '',
+      account_manager: (agent as { full_name?: string | null } | null)?.full_name || '',
+      keyword_count:   SCOPE_DEFAULTS.keyword_count,
+      golive_window:   SCOPE_DEFAULTS.golive_window,
+      price_home:      SCOPE_DEFAULTS.price_home,
+      price_per_page:  SCOPE_DEFAULTS.price_per_page,
+      price_cpanel:    SCOPE_DEFAULTS.price_cpanel,
+      doc_date:        todayIso(),
+      notes:           '',
     },
   })
 }
@@ -124,19 +142,42 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const v = body[k]
     row[k] = typeof v === 'string' && v.trim() ? v.trim().slice(0, MAX_TEXT) : null
   }
+
+  if (row.preview_url && !/^https?:\/\//i.test(row.preview_url as string)) {
+    row.preview_url = `https://${row.preview_url}`
+  }
+
+  const kw = Number(body.keyword_count)
+  if (!Number.isInteger(kw) || kw < 1 || kw > 100) {
+    return NextResponse.json({ error: 'Keywords must be a whole number from 1 to 100' }, { status: 400 })
+  }
+  row.keyword_count = kw
+
+  for (const k of PRICE_FIELDS) {
+    const n = Number(body[k])
+    if (body[k] === '' || body[k] == null || !Number.isFinite(n) || n < 0 || n > 1_000_000) {
+      return NextResponse.json({ error: 'Enter a valid amount for every price' }, { status: 400 })
+    }
+    row[k] = Math.round(n * 100) / 100
+  }
+
+  row.doc_date = typeof body.doc_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.doc_date)
+    ? body.doc_date
+    : todayIso()
   if (row.package && !CONTRACT_PACKAGES.includes(row.package as string)) {
     return NextResponse.json({ error: 'Unknown package' }, { status: 400 })
   }
   row.start_date = typeof body.start_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.start_date)
     ? body.start_date
     : null
-  row.notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim().slice(0, MAX_NOTES) : null
-
-  const items = sanitizeScopeItems(body.scope_items)
-  if (items.length === 0) {
-    return NextResponse.json({ error: 'Add at least one line to the scope of work' }, { status: 400 })
+  row.scope_items = sanitizeScopeItems(body.scope_items)
+  const build = sanitizeBuildItems(body.build_items)
+  if (build.length === 0) {
+    return NextResponse.json({ error: 'Add at least one row to “What we build for you”' }, { status: 400 })
   }
-  row.scope_items = items
+  row.build_items = build
+
+  row.notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim().slice(0, MAX_NOTES) : null
 
   const service = createServiceClient()
   const { data, error } = await service
