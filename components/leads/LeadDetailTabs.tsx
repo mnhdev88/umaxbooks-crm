@@ -17,6 +17,7 @@ import { BeforeAfterTab } from './tabs/BeforeAfterTab'
 import { ContractTab } from '@/components/contracts/ContractTab'
 import { WebsiteDetailsTab } from './tabs/WebsiteDetailsTab'
 import { ShareTab } from './tabs/ShareTab'
+import { ScopeTab } from './tabs/ScopeTab'
 import { cn } from '@/lib/utils'
 import { ChevronDown } from 'lucide-react'
 
@@ -36,6 +37,7 @@ const ALL_TABS: { id: string; label: string; roles: string[]; more?: boolean }[]
   { id: 'demo',            label: 'Demo',            roles: ['admin', 'sales_agent', 'sales_manager', 'developer'] },
   { id: 'deal',            label: 'Deal',            roles: ['admin', 'sales_agent', 'sales_manager'] },
   { id: 'contract',        label: 'Contract',        roles: ['admin', 'sales_agent', 'sales_manager'], more: true },
+  { id: 'scope',           label: 'Scope of Work',   roles: ['admin', 'sales_agent', 'sales_manager'], more: true },
   { id: 'share',           label: 'Client Link',     roles: ['admin', 'sales_agent', 'sales_manager'], more: true },
   { id: 'revisions',       label: 'Revisions',       roles: ['admin', 'sales_agent', 'sales_manager'], more: true },
   { id: 'live',            label: 'Live',            roles: ['admin', 'sales_agent', 'sales_manager'], more: true },
@@ -193,6 +195,7 @@ export function LeadDetailTabs({ lead, profile, agents, developers, userId, init
         {activeTab === 'contract' && (
           <ContractTab lead={lead} profile={profile} userId={userId} />
         )}
+        {activeTab === 'scope' && <ScopeTab lead={lead} />}
         {activeTab === 'share' && (
           <ShareTab lead={lead} profile={profile} userId={userId} />
         )}
