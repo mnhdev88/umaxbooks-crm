@@ -710,11 +710,14 @@ export function LeadsPageClient({
         else if (hl.includes('address')) auto[h] = 'address'
         else if (hl.includes('whatsapp')) auto[h] = 'whatsapp_number'
         else if (hl.includes('facebook') || hl.includes('instagram') || hl.includes('linkedin') || hl.includes('twitter') || hl.includes('social')) auto[h] = 'social_url'
-        else if (hl.includes('gmb') || hl.includes('google') || hl.includes('map')) auto[h] = 'gmb_url'
-        else if (hl.includes('website') || hl.includes('web') || hl.includes('url') || hl.includes('site')) auto[h] = 'website_url'
+        // Rating / reviews / category before the GMB-link catch-all: headers like
+        // "gmb_review_rating" and "gmb_category" contain "gmb" and were all being
+        // mapped to the Maps link, so the last one overwrote the real URL.
         else if (hl.includes('rating') || hl === 'stars' || hl === 'score') auto[h] = 'gmb_review_rating'
         else if (hl.includes('review') || hl.includes('reviews')) auto[h] = 'number_of_reviews'
         else if (hl.includes('category') || hl.includes('industry') || hl.includes('niche')) auto[h] = 'gmb_category'
+        else if (hl.includes('gmb') || hl.includes('google') || hl.includes('map')) auto[h] = 'gmb_url'
+        else if (hl.includes('website') || hl.includes('web') || hl.includes('url') || hl.includes('site')) auto[h] = 'website_url'
         else if (hl.includes('source') || hl.includes('lead from') || hl.includes('channel')) auto[h] = 'source'
         else if (hl.includes('priority')) auto[h] = 'priority'
         else if (hl.includes('note') || hl.includes('comment') || hl.includes('remark')) auto[h] = 'notes'
