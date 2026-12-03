@@ -82,8 +82,8 @@ export const SCOPE_DEFAULTS = {
   price_cpanel:   250,
 } as const
 
-const PHONE = '+1-609-325-2541'
-const EMAIL = 'support@noveliotech.com'
+const PHONE = '+1 (908) 639-5666'
+const EMAIL = 'info@noveliotech.com'
 
 const NAVY  = '#12263F'
 const GREEN = '#147D5A'
