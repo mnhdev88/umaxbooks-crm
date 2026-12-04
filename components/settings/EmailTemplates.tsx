@@ -1,8 +1,9 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { Plus, X, Trash2, Edit2, Save, ChevronDown, ChevronUp } from 'lucide-react'
+import { TemplateVisualEditor, EmailPreviewFrame, fillSample } from './TemplateVisualEditor'
 
 interface EmailTemplate {
   id: string
@@ -21,6 +22,7 @@ export function EmailTemplates() {
   const [editId, setEditId]       = useState<string | null>(null)
   const [saving, setSaving]       = useState(false)
   const [expanded, setExpanded]   = useState<string | null>(null)
+  const formRef = useRef<HTMLDivElement>(null)
   const supabase = createClient()
 
   useEffect(() => { load() }, [])
@@ -35,6 +37,8 @@ export function EmailTemplates() {
     setForm({ name: t.name, subject: t.subject, html_body: t.html_body })
     setShowForm(true)
     setExpanded(null)
+    // The form sits above the list; bring it into view after it renders.
+    requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
   function cancel() {
@@ -88,7 +92,7 @@ export function EmailTemplates() {
       </div>
 
       {showForm && (
-        <div className="bg-surface border border-white/10 rounded-xl p-5 mb-6 space-y-4">
+        <div ref={formRef} className="scroll-mt-20 bg-surface border border-white/10 rounded-xl p-5 mb-6 space-y-4">
           <h3 className="text-white font-medium text-sm">{editId ? 'Edit Template' : 'New Template'}</h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -113,16 +117,12 @@ export function EmailTemplates() {
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs text-slate-400">HTML Body</label>
-              <span className="text-xs text-slate-500">Use {'{{first_name}}'}, {'{{client_name}}'}, {'{{business_name}}'}, {'{{demo_url}}'}, {'{{agent_name}}'}, {'{{report_url}}'} as placeholders</span>
-            </div>
-            <textarea
+            <label className="text-xs text-slate-400 mb-1.5 block">Email Body</label>
+            <TemplateVisualEditor
+              key={editId ?? 'new'}
               value={form.html_body}
-              onChange={e => setForm(f => ({ ...f, html_body: e.target.value }))}
-              placeholder="Paste your HTML email template here…"
-              rows={14}
-              className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm font-mono placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50 resize-y"
+              subject={form.subject}
+              onChange={html => setForm(f => ({ ...f, html_body: html }))}
             />
           </div>
 
@@ -157,7 +157,7 @@ export function EmailTemplates() {
                   <button
                     onClick={() => setExpanded(expanded === t.id ? null : t.id)}
                     className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors"
-                    title="Preview HTML"
+                    title="Preview email"
                   >
                     {expanded === t.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
@@ -176,10 +176,20 @@ export function EmailTemplates() {
                 </div>
               </div>
               {expanded === t.id && (
-                <div className="border-t border-white/10 p-4">
-                  <pre className="text-xs text-slate-300 font-mono whitespace-pre-wrap overflow-auto max-h-64 bg-black/20 rounded-lg p-3">
-                    {t.html_body}
-                  </pre>
+                <div className="border-t border-white/10 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs text-slate-400 truncate">
+                      <span className="text-slate-500">Subject:</span> {fillSample(t.subject || '')}
+                    </p>
+                    <button
+                      onClick={() => startEdit(t)}
+                      className="flex items-center gap-1.5 shrink-0 text-xs text-orange-400 hover:text-orange-300"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" /> Edit
+                    </button>
+                  </div>
+                  <EmailPreviewFrame html={fillSample(t.html_body)} />
+                  <p className="text-xs text-slate-500">Shown with a sample lead (John, Acme Plumbing) that has an approved demo.</p>
                 </div>
               )}
             </div>
