@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { SHARE_LINK_DAYS, SHARE_SECTIONS, shareLinkState } from '@/lib/share-link'
+import { BASE_SECTIONS, SHARE_LINK_DAYS, shareLinkState } from '@/lib/share-link'
+import { shareableDemo } from '@/lib/share-demo'
 import {
   HANDOFF_TTL_SECONDS, MAX_LOOKUPS_PER_IP, RATE_WINDOW_MINUTES,
   corsHeaders, parseIdentifier,
@@ -98,13 +99,14 @@ export async function POST(req: NextRequest) {
 
   if (!link) {
     // A client at the front door should not hit a dead end because no rep has
-    // generated a link yet. Sections default to all three; each renders its own
-    // empty state, so this exposes no document that doesn't exist.
+    // generated a link yet. Sections default to the base three, each with its
+    // own empty state, plus the demo only when an approved one exists.
+    const hasDemo = !!(await shareableDemo(service, leadId))
     const { data: created, error } = await service
       .from('lead_share_links')
       .insert({
         lead_id:    leadId,
-        sections:   [...SHARE_SECTIONS],
+        sections:   hasDemo ? [...BASE_SECTIONS, 'demo'] : [...BASE_SECTIONS],
         expires_at: new Date(Date.now() + SHARE_LINK_DAYS * 24 * 60 * 60 * 1000).toISOString(),
       })
       .select('id, token, sections, expires_at, revoked_at')

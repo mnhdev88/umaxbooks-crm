@@ -4,13 +4,14 @@ import { readScopeItems, readSchedule } from '@/lib/contract-plan'
 import { contractLinkExpired } from '@/lib/contract-expiry'
 import { sanitizeSections, shareLinkState } from '@/lib/share-link'
 import { shareCookieName, verifyShareCookie } from '@/lib/share-cookie'
+import { shareableDemo } from '@/lib/share-demo'
 import { ShareGate } from './ShareGate'
 import { ShareView, type ShareData } from './ShareView'
 import { Shell, Notice } from './Shell'
 
 /**
  * /share/<token> — the client-facing page for one lead: proposal, service
- * agreement and SEO audit, no login.
+ * agreement, SEO audit and website demo, no login.
  *
  * Read entirely with the service client (there is no session here) and
  * whitelisted from the auth redirect in proxy.ts. Everything the visitor can
@@ -87,9 +88,9 @@ export default async function SharePage({ params }: PageProps) {
   }
 
   // ── Content ───────────────────────────────────────────────────────────────
-  const sections = sanitizeSections(link.sections)
+  const ticked = sanitizeSections(link.sections)
 
-  const [{ data: contracts }, { data: audit }] = await Promise.all([
+  const [{ data: contracts }, { data: audit }, demo] = await Promise.all([
     service
       .from('contracts')
       .select('status, signing_token, package, project_name, start_date, delivery_timeline, payment_type, total_amount, scope_items, payment_schedule, signed_at, signed_pdf_url, sent_at, created_at')
@@ -103,7 +104,13 @@ export default async function SharePage({ params }: PageProps) {
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
+    ticked.includes('demo') ? shareableDemo(service, link.lead_id) : Promise.resolve(null),
   ])
+
+  // A demo that has since been removed or declined drops its tab rather than
+  // showing an empty one — unless it was the only thing on the link.
+  const withoutDemo = ticked.filter(s => s !== 'demo')
+  const sections = ticked.includes('demo') && !demo && withoutDemo.length > 0 ? withoutDemo : ticked
 
   const rows   = contracts || []
   const signed = rows.find(c => c.status === 'signed') || null
@@ -151,6 +158,11 @@ export default async function SharePage({ params }: PageProps) {
       hasShort:   !!audit.audit_short_pdf_url,
       hasLong:    !!audit.audit_long_pdf_url,
       hasSitemap: !!audit.sitemap_pdf_url,
+    } : null,
+    demo: demo && sections.includes('demo') ? {
+      url:        demo.url,
+      version:    demo.version,
+      uploadedAt: demo.uploadedAt,
     } : null,
   }
 

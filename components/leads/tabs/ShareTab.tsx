@@ -6,7 +6,7 @@ import {
   Link2, Plus, Copy, Check, Eye, Ban, Unlock, MessageCircle, MessageSquare, ExternalLink, Loader2,
 } from 'lucide-react'
 import { formatDate } from '@/lib/utils'
-import { SECTION_LABELS, SHARE_SECTIONS, type ShareSection } from '@/lib/share-link'
+import { BASE_SECTIONS, OPTIONAL_SECTIONS, SECTION_LABELS, SHARE_SECTIONS, type ShareSection } from '@/lib/share-link'
 
 interface Props {
   lead: Lead
@@ -51,7 +51,11 @@ export function ShareTab({ lead, profile }: Props) {
   const [busyId, setBusyId]     = useState<string | null>(null)
   const [copied, setCopied]     = useState<string | null>(null)
   const [sms, setSms]           = useState<string | null>(null)
-  const [sections, setSections] = useState<ShareSection[]>([...SHARE_SECTIONS])
+  const [sections, setSections] = useState<ShareSection[]>([...BASE_SECTIONS])
+  const [demoUrl, setDemoUrl]   = useState<string | null>(null)
+
+  // Demo is only offered when the lead has an approved demo URL.
+  const available = SHARE_SECTIONS.filter(s => !OPTIONAL_SECTIONS.includes(s) || (s === 'demo' && !!demoUrl))
 
   const canManage = ['admin', 'sales_agent', 'sales_manager'].includes(profile.role)
 
@@ -64,6 +68,12 @@ export function ShareTab({ lead, profile }: Props) {
       if (!res.ok) throw new Error(json.error || 'Could not load client links')
       setLinks(json.links || [])
       setAccepted(json.accepted_last4 || [])
+      const demo: string | null = json.demo_url || null
+      // Tick Demo by default the first time we learn the lead has one; drop it
+      // if the demo has since gone away.
+      if (demo && !demoUrl) setSections(cur => SHARE_SECTIONS.filter(s => s === 'demo' || cur.includes(s)))
+      if (!demo) setSections(cur => cur.filter(s => s !== 'demo'))
+      setDemoUrl(demo)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load client links')
       setLinks([])
@@ -157,7 +167,7 @@ export function ShareTab({ lead, profile }: Props) {
         <div>
           <h3 className="text-sm font-semibold text-slate-200">Client Link</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            One page the client opens with no login — proposal, agreement and SEO report.
+            One page the client opens with no login — proposal, agreement, SEO report{demoUrl ? ' and demo' : ''}.
           </p>
         </div>
         {accepted.length > 0 && (
@@ -174,7 +184,7 @@ export function ShareTab({ lead, profile }: Props) {
         <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 space-y-3">
           <p className="text-xs font-semibold text-slate-300">Include on the link</p>
           <div className="flex flex-wrap gap-2">
-            {SHARE_SECTIONS.map(s => {
+            {available.map(s => {
               const on = sections.includes(s)
               return (
                 <button

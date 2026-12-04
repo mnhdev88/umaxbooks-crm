@@ -19,13 +19,20 @@ export const MAX_GATE_ATTEMPTS = 5
 /** How long the link stays locked once the cap is hit. */
 export const GATE_LOCK_MINUTES = 15
 
-export const SHARE_SECTIONS = ['proposal', 'contract', 'audit'] as const
+export const SHARE_SECTIONS = ['proposal', 'contract', 'audit', 'demo'] as const
 export type ShareSection = (typeof SHARE_SECTIONS)[number]
+
+/** Sections that only make sense when the lead actually has one (see lib/share-demo.ts). */
+export const OPTIONAL_SECTIONS: readonly ShareSection[] = ['demo']
+
+/** The always-on sections: what a link gets when nothing optional exists yet. */
+export const BASE_SECTIONS = SHARE_SECTIONS.filter(s => !OPTIONAL_SECTIONS.includes(s))
 
 export const SECTION_LABELS: Record<ShareSection, string> = {
   proposal: 'Proposal',
   contract: 'Agreement',
   audit:    'SEO Audit',
+  demo:     'Demo',
 }
 
 /** Narrow an untrusted value into a list of sections; [] when nothing is usable. */

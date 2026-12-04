@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import {
   acceptedLast4, sanitizeSections, shareLinkState, SHARE_LINK_DAYS,
 } from '@/lib/share-link'
+import { shareableDemo } from '@/lib/share-demo'
 
 /**
  * Staff API behind the "Client Link" tab: generate, list and revoke the
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest) {
 
   const service = createServiceClient()
 
-  const [{ data: links, error }, { data: lead }] = await Promise.all([
+  const [{ data: links, error }, { data: lead }, demo] = await Promise.all([
     service
       .from('lead_share_links')
       .select('id, token, sections, expires_at, revoked_at, view_count, last_viewed_at, locked_until, created_at')
@@ -59,6 +60,7 @@ export async function GET(req: NextRequest) {
       .select('phone, whatsapp_number, alt_phones')
       .eq('id', leadId)
       .maybeSingle(),
+    shareableDemo(service, leadId),
   ])
 
   // Never swallow this — an unreadable list rendering as "no links yet" would
@@ -74,6 +76,8 @@ export async function GET(req: NextRequest) {
     // The digits the client will be asked for, so the rep can say them out loud
     // on the call instead of guessing which number we hold.
     accepted_last4: lead ? acceptedLast4(lead) : [],
+    // The approved demo URL, so the tab only offers "Demo" when there is one.
+    demo_url: demo?.url ?? null,
     links: (links || []).map(l => ({
       ...l,
       url:   `${origin}/share/${l.token}`,
@@ -104,6 +108,13 @@ export async function POST(req: NextRequest) {
     .maybeSingle()
 
   if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+
+  if (sections.includes('demo') && !(await shareableDemo(service, leadId))) {
+    return NextResponse.json(
+      { error: 'This lead has no approved demo to share yet — untick Demo or upload one first.' },
+      { status: 400 },
+    )
+  }
 
   // Without a phone number on file there is nothing for the client to type, so
   // the link would be a bare uuid with no second factor at all. Refuse it here

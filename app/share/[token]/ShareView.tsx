@@ -40,6 +40,11 @@ export interface ShareData {
     hasLong: boolean
     hasSitemap: boolean
   } | null
+  demo: {
+    url: string
+    version: string | null
+    uploadedAt: string | null
+  } | null
 }
 
 const INK   = '#111827'
@@ -103,6 +108,7 @@ export function ShareView({ data }: { data: ShareData }) {
           {tab === 'proposal' && <Proposal data={data} />}
           {tab === 'contract' && <Agreement data={data} fileUrl={fileUrl} />}
           {tab === 'audit'    && <Audit data={data} fileUrl={fileUrl} />}
+          {tab === 'demo'     && <DemoSection data={data} />}
         </div>
       </Card>
 
@@ -329,6 +335,38 @@ function Audit({ data, fileUrl }: { data: ShareData; fileUrl: (kind: string) => 
           </p>
         </object>
       )}
+    </>
+  )
+}
+
+function DemoSection({ data }: { data: ShareData }) {
+  const d = data.demo
+  if (!d) {
+    return (
+      <Empty
+        icon="🖥️"
+        title="Demo on the way"
+        body="We're still building your website demo. It will appear here as soon as it's ready."
+      />
+    )
+  }
+
+  const uploaded = longDate(d.uploadedAt)
+
+  return (
+    <>
+      <SectionTitle>Your Website Demo</SectionTitle>
+      <p style={{ fontSize: '14px', color: '#374151', margin: '0 0 18px', lineHeight: 1.6 }}>
+        Here&apos;s a live preview of the new website we&apos;ve built for {data.business}. Click around
+        it like a visitor would, then tell us what you&apos;d like changed.
+      </p>
+
+      <Facts rows={[
+        ['Version', d.version],
+        ['Ready',   uploaded || null],
+      ]} />
+
+      <Action href={d.url} newTab>Open your demo website →</Action>
     </>
   )
 }
