@@ -10,6 +10,7 @@ import {
   Building2, ExternalLink, User, PhoneIncoming, PhoneOutgoing,
 } from 'lucide-react'
 import { RecordingPlayer } from './RecordingPlayer'
+import { AiSuggestion } from './AiSuggestion'
 import { useCallerLabels } from './useCallerLabels'
 import { prettyNumber } from '@/lib/voice/format'
 
@@ -314,6 +315,9 @@ export function CallCard({ call, showLead = false }: { call: VoiceCallWithLead; 
       {call.notes && (
         <p className="text-xs text-slate-400 italic border-l-2 border-slate-700 pl-2">{call.notes}</p>
       )}
+
+      {/* Gemini post-call suggestion (Twilio calls only; Bland calls carry their own summary) */}
+      {call.provider === 'twilio' && <AiSuggestion call={call} />}
 
       {/* Recording + transcript */}
       {(call.recording_url || call.transcript) && (

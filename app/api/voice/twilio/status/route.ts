@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { verifyTwilioRequest, userIdFromIdentity, createDialerTranscript } from '@/lib/voice/twilio'
+import { analyzeCall, callAnalysisEnabled } from '@/lib/ai/call-analysis'
 
 /**
  * POST /api/voice/twilio/status — Twilio call lifecycle + recording callbacks for the
@@ -146,6 +147,12 @@ export async function POST(req: NextRequest) {
     }
   } catch (e) {
     console.error('[voice/twilio/status] failed to persist', callSid, e)
+  }
+
+  // Post-call AI suggestion (Gemini listens to the recording). Runs after Twilio has its
+  // reply, so a slow model can never time out the webhook. analyzeCall never throws.
+  if (kind === 'recording' && params.RecordingUrl && callAnalysisEnabled()) {
+    after(() => analyzeCall(callSid))
   }
 
   return twiml()

@@ -325,6 +325,11 @@ export interface VoiceCall {
   // Staff member on the call: who placed a dialer call, or — for an inbound one — who
   // picked it up. On a hunt-answered call that is NOT the lead's owner, who let it ring.
   agent_user_id: string | null
+  // Gemini post-call suggestion (migration 127). Suggest-only; never overwrites the wrap-up.
+  ai_status?: 'pending' | 'done' | 'skipped' | 'failed' | null
+  ai_analysis?: import('@/lib/ai/call-analysis').CallAnalysis | null
+  ai_error?: string | null
+  ai_analyzed_at?: string | null
   agent?: { full_name: string | null } | null // joined in views; not a column
   owner?: { full_name: string | null } | null // the lead's assigned agent; joined, not a column
   created_at: string
