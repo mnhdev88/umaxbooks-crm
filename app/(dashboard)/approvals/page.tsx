@@ -18,7 +18,8 @@ export default async function ApprovalsPage() {
     .from('project_approvals')
     .select(`
       *,
-      lead:leads(id, company_name, name, website_url, gmb_url, city, status, slug, assigned_agent_id)
+      lead:leads(id, company_name, name, website_url, gmb_url, city, status, slug, assigned_agent_id,
+        assigned_agent:profiles!leads_assigned_agent_id_fkey(full_name))
     `)
     .order('created_at', { ascending: false })
 

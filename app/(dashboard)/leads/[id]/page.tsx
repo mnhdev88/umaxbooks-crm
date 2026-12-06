@@ -227,12 +227,12 @@ export default async function LeadDetailPage({ params, searchParams }: PageProps
                 )}
                 {lead.gmb_url && (
                   <span className="flex items-center gap-1">
-                    <a href={lead.gmb_url} target="_blank" rel="noreferrer"
+                    <a href={ensureHttps(lead.gmb_url)} target="_blank" rel="noreferrer"
                       className="flex items-center gap-1.5 text-green-400 hover:text-green-300">
                       <MapPin size={12} /> Google Business
                       <ExternalLink size={10} />
                     </a>
-                    <CopyButton text={lead.gmb_url} />
+                    <CopyButton text={ensureHttps(lead.gmb_url)} />
                   </span>
                 )}
               </div>
@@ -308,7 +308,7 @@ export default async function LeadDetailPage({ params, searchParams }: PageProps
               </div>
             )}
             <InfoRow icon={Share2}  label="Social Profile"  value={lead.social_url}  href={lead.social_url ? ensureHttps(lead.social_url) : undefined} iconCls="text-blue-400" />
-            <InfoRow icon={MapPin}  label="GMB Profile URL"  value={lead.gmb_url || null} href={lead.gmb_url || undefined} iconCls="text-green-400" />
+            <InfoRow icon={MapPin}  label="GMB Profile URL"  value={lead.gmb_url || null} href={lead.gmb_url ? ensureHttps(lead.gmb_url) : undefined} iconCls="text-green-400" />
           </Section>
 
           {/* GMB Stats */}

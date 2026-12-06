@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { TextArea } from '@/components/ui/Input'
 import {
   CheckCircle2, XCircle, Clock, Globe, MapPin,
-  ExternalLink, Building2, Monitor,
+  ExternalLink, Building2, Monitor, User,
 } from 'lucide-react'
 import { cn, ensureHttps } from '@/lib/utils'
 import { notifyLeadManagers } from '@/lib/notify/managers'
@@ -231,7 +231,7 @@ export function ApprovalsClient({ initialApprovals, salesAgents, userId, readOnl
               <div className="grid grid-cols-2 gap-3">
                 {lead?.website_url && (
                   <a
-                    href={lead.website_url}
+                    href={ensureHttps(lead.website_url)}
                     target="_blank"
                     rel="noreferrer"
                     className="flex items-center gap-2 text-xs text-blue-400 hover:text-blue-300 truncate"
@@ -243,7 +243,7 @@ export function ApprovalsClient({ initialApprovals, salesAgents, userId, readOnl
                 )}
                 {lead?.gmb_url && (
                   <a
-                    href={lead.gmb_url}
+                    href={ensureHttps(lead.gmb_url)}
                     target="_blank"
                     rel="noreferrer"
                     className="flex items-center gap-2 text-xs text-green-400 hover:text-green-300 truncate"
@@ -253,6 +253,15 @@ export function ApprovalsClient({ initialApprovals, salesAgents, userId, readOnl
                     <ExternalLink size={10} className="flex-shrink-0" />
                   </a>
                 )}
+                <div className="flex items-center gap-2 text-xs text-slate-400">
+                  <User size={12} className="text-orange-400 flex-shrink-0" />
+                  Agent:{' '}
+                  <span className="font-medium text-slate-200">
+                    {lead?.assigned_agent?.full_name
+                      || salesAgents.find((a: Profile) => a.id === lead?.assigned_agent_id)?.full_name
+                      || 'Unassigned'}
+                  </span>
+                </div>
                 {approval.created_at && (
                   <div className="flex items-center gap-2 text-xs text-slate-400">
                     <Clock size={12} className="text-amber-400 flex-shrink-0" />

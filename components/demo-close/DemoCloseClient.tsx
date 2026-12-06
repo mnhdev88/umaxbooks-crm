@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { Lead, Profile, DealClosing } from '@/types'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn, timeAgo, ensureHttps } from '@/lib/utils'
 import { ZoomPrepTab } from './ZoomPrepTab'
 import { BeforeAfterViewTab } from './BeforeAfterViewTab'
 import { CloseDealTab } from './CloseDealTab'
@@ -191,7 +191,7 @@ export function DemoCloseClient({ initialLeads, profile, userId, initialClosings
                 <p className="text-sm font-semibold text-slate-100">{selectedLead.company_name}</p>
                 <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
                   {selectedLead.website_url && (
-                    <a href={selectedLead.website_url} target="_blank" rel="noreferrer"
+                    <a href={ensureHttps(selectedLead.website_url)} target="_blank" rel="noreferrer"
                       className="text-blue-400 hover:text-blue-300 hover:underline">
                       {selectedLead.website_url.replace(/^https?:\/\//, '').replace(/\/$/, '')}
                     </a>

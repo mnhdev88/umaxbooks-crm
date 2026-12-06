@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Lead, Profile } from '@/types'
-import { cn } from '@/lib/utils'
+import { cn, ensureHttps } from '@/lib/utils'
 import { DevBriefTab } from './DevBriefTab'
 import { AuditTab } from '@/components/leads/tabs/AuditTab'
 import { DevDemoTab } from './DevDemoTab'
@@ -317,7 +317,7 @@ export function DevQueueClient({ initialLeads, agents, profile, userId, declined
                 <p className="text-sm font-semibold text-slate-100">{selectedLead.company_name}</p>
                 <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
                   {selectedLead.website_url && (
-                    <a href={selectedLead.website_url} target="_blank" rel="noreferrer"
+                    <a href={ensureHttps(selectedLead.website_url)} target="_blank" rel="noreferrer"
                       className="text-blue-400 hover:text-blue-300 hover:underline">
                       {selectedLead.website_url.replace(/^https?:\/\//, '').replace(/\/$/, '')}
                     </a>

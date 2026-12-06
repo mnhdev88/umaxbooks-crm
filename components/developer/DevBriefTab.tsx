@@ -1,7 +1,7 @@
 'use client'
 
 import { ExternalLink, Star, Globe, MapPin, FileText, User, Calendar, Bell, Lock, MessageSquare } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { cn, ensureHttps } from '@/lib/utils'
 import { US_TIMEZONES, formatDualTime } from '@/lib/timezone'
 
 interface DevBriefTabProps {
@@ -111,7 +111,7 @@ export function DevBriefTab({ lead }: DevBriefTabProps) {
               {lead.status}
             </span>
             {lead.website_url && (
-              <a href={lead.website_url} target="_blank" rel="noreferrer"
+              <a href={ensureHttps(lead.website_url)} target="_blank" rel="noreferrer"
                 className="text-blue-400 hover:text-blue-300">
                 <ExternalLink size={14} />
               </a>
