@@ -6,8 +6,8 @@ import { toast } from 'sonner'
 import type { VoiceCall } from '@/types'
 
 const INTEREST: Record<string, { label: string; cls: string }> = {
-  interested:     { label: 'Interested',     cls: 'bg-emerald-900/30 text-emerald-400 border-emerald-800/40' },
-  maybe:          { label: 'Maybe',          cls: 'bg-amber-900/30 text-amber-400 border-amber-800/40' },
+  interested:     { label: 'Interested',     cls: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' },
+  maybe:          { label: 'Maybe',          cls: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
   not_interested: { label: 'Not interested', cls: 'bg-red-900/30 text-red-400 border-red-800/40' },
   unclear:        { label: 'Unclear',        cls: 'bg-slate-800 text-slate-400 border-slate-700' },
 }
@@ -58,13 +58,16 @@ export function AiSuggestion({ call }: { call: VoiceCall }) {
     }
   }
 
+  // Theme note: only orange/red/slate classes are used here because globals.css remaps
+  // exactly those for the light theme (orange = the brand violet). Plain violet classes
+  // are not remapped and wash out on a light background.
   const runButton = (label: string) => (
     <button
       onClick={run}
       disabled={requesting}
-      className="inline-flex items-center gap-1 text-[11px] text-violet-300 hover:text-violet-200 disabled:opacity-50"
+      className="inline-flex items-center gap-1 text-xs font-medium text-orange-400 hover:text-orange-300 disabled:opacity-50"
     >
-      {requesting ? <Loader2 size={11} className="animate-spin" /> : <RotateCw size={11} />} {label}
+      {requesting ? <Loader2 size={12} className="animate-spin" /> : <RotateCw size={12} />} {label}
     </button>
   )
 
@@ -72,8 +75,8 @@ export function AiSuggestion({ call }: { call: VoiceCall }) {
   if (!status) {
     if (!call.recording_url) return null
     return (
-      <div className="flex items-center gap-2 text-[11px] text-slate-500">
-        <Sparkles size={12} className="text-violet-400" />
+      <div className="flex items-center gap-2">
+        <Sparkles size={13} className="text-orange-400" />
         {runButton('Get AI suggestion')}
       </div>
     )
@@ -81,8 +84,10 @@ export function AiSuggestion({ call }: { call: VoiceCall }) {
 
   if (status === 'pending') {
     return (
-      <div className="flex items-center gap-2 text-xs text-violet-300 bg-violet-950/30 border border-violet-800/30 rounded-lg px-3 py-2">
-        {stale ? <Sparkles size={12} /> : <Loader2 size={12} className="animate-spin" />}
+      <div className="flex items-center gap-2 text-sm text-slate-300 bg-orange-900/10 border border-orange-800/40 rounded-lg px-3 py-2.5">
+        {stale
+          ? <Sparkles size={14} className="text-orange-400" />
+          : <Loader2 size={14} className="animate-spin text-orange-400" />}
         {stale ? 'The AI suggestion did not finish.' : 'AI is listening to the call…'}
         {stale && <span className="ml-auto">{runButton('Retry')}</span>}
       </div>
@@ -91,8 +96,8 @@ export function AiSuggestion({ call }: { call: VoiceCall }) {
 
   if (status === 'failed' || status === 'skipped') {
     return (
-      <div className="flex items-center gap-2 text-[11px] text-slate-500">
-        <Sparkles size={12} className="text-slate-600" />
+      <div className="flex items-center gap-2 text-xs text-slate-500">
+        <Sparkles size={13} className="text-slate-500" />
         <span className="truncate" title={call.ai_error || undefined}>
           {status === 'failed' ? 'AI suggestion failed' : 'No AI suggestion'}
           {call.ai_error ? `: ${call.ai_error}` : ''}
@@ -104,40 +109,62 @@ export function AiSuggestion({ call }: { call: VoiceCall }) {
 
   if (!a) return null
   const interest = INTEREST[a.interest] ?? INTEREST.unclear
+  const label = 'text-[11px] font-semibold uppercase tracking-wide text-slate-500'
 
   return (
-    <div className="bg-violet-950/25 border border-violet-800/30 rounded-lg p-3 space-y-2">
-      <div className="flex items-center gap-2 flex-wrap">
-        <Sparkles size={13} className="text-violet-400" />
-        <span className="text-xs font-semibold text-violet-200">AI suggestion</span>
-        <span className={`inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-md border ${interest.cls}`}>
+    <div className="bg-orange-900/10 border border-orange-800/40 rounded-xl overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center gap-2 flex-wrap px-4 py-2.5 border-b border-orange-800/40">
+        <Sparkles size={15} className="text-orange-400" />
+        <span className="text-sm font-semibold text-slate-100">AI suggestion</span>
+        <span className={`inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-md border ${interest.cls}`}>
           {interest.label}
         </span>
         <span className="ml-auto">{runButton('Re-run')}</span>
       </div>
 
-      <div className="flex items-start gap-2">
-        <ArrowRight size={13} className="text-violet-400 mt-0.5 shrink-0" />
-        <p className="text-xs text-slate-200">
-          <span className="font-semibold text-violet-200">{NEXT_STEP[a.next_step] ?? a.next_step}</span>
-          {a.callback_time ? <span className="text-slate-400"> ({a.callback_time})</span> : null}
-          {a.next_step_detail ? <span className="text-slate-300">: {a.next_step_detail}</span> : null}
-        </p>
-      </div>
-
-      {a.summary && <p className="text-xs text-slate-400 leading-relaxed">{a.summary}</p>}
-      {a.interest_reason && (
-        <p className="text-[11px] text-slate-500"><span className="text-slate-400">Why:</span> {a.interest_reason}</p>
-      )}
-      {a.objections?.length > 0 && (
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[11px] text-slate-500">Objections:</span>
-          {a.objections.map((o, i) => (
-            <span key={i} className="text-[11px] px-1.5 py-0.5 rounded bg-red-950/40 text-red-300 border border-red-900/40">{o}</span>
-          ))}
+      <div className="px-4 py-3 space-y-3">
+        {/* Next step: the thing to act on, so it leads */}
+        <div className="space-y-1.5">
+          <p className={label}>Next step</p>
+          <div className="flex items-start gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1 text-sm font-semibold px-2.5 py-0.5 rounded-md bg-orange-900/30 text-orange-400 border border-orange-800/40 shrink-0">
+              <ArrowRight size={13} /> {NEXT_STEP[a.next_step] ?? a.next_step}
+              {a.callback_time ? <span className="font-normal">· {a.callback_time}</span> : null}
+            </span>
+          </div>
+          {a.next_step_detail && (
+            <p className="text-sm text-slate-200 leading-relaxed">{a.next_step_detail}</p>
+          )}
         </div>
-      )}
-      <p className="text-[10px] text-slate-600">AI suggestion only. Check the recording before acting on it.</p>
+
+        {a.summary && (
+          <div className="space-y-1">
+            <p className={label}>Summary</p>
+            <p className="text-sm text-slate-300 leading-relaxed">{a.summary}</p>
+          </div>
+        )}
+
+        {a.interest_reason && (
+          <div className="space-y-1">
+            <p className={label}>Why</p>
+            <p className="text-sm text-slate-300 leading-relaxed">{a.interest_reason}</p>
+          </div>
+        )}
+
+        {a.objections?.length > 0 && (
+          <div className="space-y-1.5">
+            <p className={label}>Objections</p>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {a.objections.map((o, i) => (
+                <span key={i} className="text-xs font-medium px-2 py-0.5 rounded-md bg-red-900/30 text-red-400 border border-red-800/40">{o}</span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <p className="text-[11px] text-slate-500 pt-1">AI suggestion only. Check the recording before acting on it.</p>
+      </div>
     </div>
   )
 }
