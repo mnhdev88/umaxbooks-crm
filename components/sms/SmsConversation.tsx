@@ -52,6 +52,7 @@ export function SmsConversation({
   const [text, setText] = useState('')
   const [toNumber, setToNumber] = useState(() => phone || altPhones?.[0]?.value || '')
   const scrollRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
 
   // Every number on file: primary first, then alternates.
   const numbers = [
@@ -107,6 +108,14 @@ export function SmsConversation({
       cancelled = true
     }
   }, [])
+
+  // Grow the composer with its text (up to ~10 lines) so a whole template is visible.
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 240)}px`
+  }, [text])
 
   function applyTemplate(id: string) {
     const t = SMS_TEMPLATES.find((x) => x.id === id)
@@ -214,6 +223,7 @@ export function SmsConversation({
         )}
         <div className="flex items-end gap-2">
           <textarea
+            ref={inputRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -225,7 +235,7 @@ export function SmsConversation({
             rows={2}
             maxLength={1600}
             placeholder="Type a message…  (Enter to send, Shift+Enter for a new line)"
-            className="min-h-[42px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-2
+            className="min-h-[42px] max-h-[240px] flex-1 resize-none overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-2
                        text-sm text-slate-100 placeholder:text-slate-600 focus:border-sky-500/60 focus:outline-none"
           />
           <button
