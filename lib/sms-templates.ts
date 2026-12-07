@@ -20,7 +20,7 @@ export const SMS_TEMPLATES: SmsTemplate[] = [
     body:
       'Hi {FirstName}, this is {AgentName}. As discussed, here is the link to your Scope of Work. ' +
       'View the details in our secure portal at https://nda123.pages.dev and use your phone number to open your documents.\n' +
-      'If you have any questions, reply here or text +1 (657) 220-6978.\n' +
+      'Please don’t reply you can , In case needed Reply on +1 (657) 220-6978\n' +
       'Reply STOP to opt out.',
   },
 ]
