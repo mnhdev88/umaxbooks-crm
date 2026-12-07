@@ -5,6 +5,8 @@ import { MessageSquare, Send, Loader2, AlertCircle, Check, CheckCheck } from 'lu
 import { toast } from 'sonner'
 import { formatDateTime, timeAgo } from '@/lib/utils'
 import { usePoll } from '@/lib/use-poll'
+import { createClient } from '@/lib/supabase/client'
+import { SMS_TEMPLATES, fillSmsTemplate } from '@/lib/sms-templates'
 
 /** One row from GET /api/voice/twilio/sms/thread. */
 export interface SmsMessage {
@@ -33,13 +35,17 @@ export function SmsConversation({
   leadId,
   phone,
   altPhones,
+  name,
   className = '',
 }: {
   leadId: string
   phone?: string | null
   altPhones?: { value: string; label?: string }[] | null
+  /** Lead's name, for the {FirstName} template placeholder. */
+  name?: string | null
   className?: string
 }) {
+  const [agentName, setAgentName] = useState('')
   const [messages, setMessages] = useState<SmsMessage[]>([])
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
@@ -86,6 +92,28 @@ export function SmsConversation({
   useEffect(() => {
     queueMicrotask(() => load())
   }, [load])
+
+  // The signed-in agent's name, for the {AgentName} template placeholder.
+  useEffect(() => {
+    let cancelled = false
+    const supabase = createClient()
+    ;(async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      const { data } = await supabase.from('profiles').select('full_name').eq('id', user.id).single()
+      if (!cancelled && data?.full_name) setAgentName(data.full_name)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function applyTemplate(id: string) {
+    const t = SMS_TEMPLATES.find((x) => x.id === id)
+    if (!t) return
+    if (text.trim() && !window.confirm('Replace the message you are typing with this template?')) return
+    setText(fillSmsTemplate(t.body, { firstName: name, agentName }))
+  }
 
   // Was every 5s unconditionally, in every open tab. An SMS reply does not
   // arrive on a 5-second cadence, and the poll kept running in background tabs
@@ -166,6 +194,24 @@ export function SmsConversation({
 
       {/* Composer */}
       <div className="border-t border-slate-800 p-3">
+        {SMS_TEMPLATES.length > 0 && (
+          <div className="mb-2">
+            <select
+              value=""
+              onChange={(e) => applyTemplate(e.target.value)}
+              aria-label="Insert SMS template"
+              className="rounded-lg border border-slate-700 bg-slate-900/60 px-2 py-1 text-[11px] text-slate-300
+                         focus:border-sky-500/60 focus:outline-none"
+            >
+              <option value="">Insert template…</option>
+              {SMS_TEMPLATES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <textarea
             value={text}

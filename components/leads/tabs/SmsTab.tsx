@@ -33,7 +33,7 @@ export function SmsTab({
 
       {primary ? (
         <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40">
-          <SmsConversation leadId={leadId} phone={phone} altPhones={altPhones} className="h-[560px]" />
+          <SmsConversation leadId={leadId} phone={phone} altPhones={altPhones} name={name} className="h-[560px]" />
         </div>
       ) : (
         <div className="rounded-xl border border-slate-800 bg-slate-900/40 py-12 text-center text-sm text-slate-500">

@@ -51,7 +51,7 @@ export function SmsThreadModal({
           </button>
         </div>
 
-        <SmsConversation leadId={leadId} phone={phone} altPhones={altPhones} className="flex-1 min-h-0" />
+        <SmsConversation leadId={leadId} phone={phone} altPhones={altPhones} name={name} className="flex-1 min-h-0" />
       </div>
     </div>
   )
