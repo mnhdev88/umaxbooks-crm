@@ -26,6 +26,7 @@ import { LogCallModal } from '@/components/leads/LogCallModal'
 import { createRingtone, ringMuted, setRingMuted } from '@/lib/voice/ringtone'
 import { useCallerLabels } from '@/components/voice/useCallerLabels'
 import { prettyNumber } from '@/lib/voice/format'
+import { useAttendance } from '@/components/attendance/AttendanceProvider'
 
 export type CallState = 'idle' | 'connecting' | 'ringing' | 'active' | 'wrapup' | 'incoming'
 
@@ -92,6 +93,7 @@ function readIncomingInfo(call: Call): IncomingInfo {
 }
 
 export function DialerProvider({ children }: { children: React.ReactNode }) {
+  const attendance = useAttendance()
   const deviceRef = useRef<Device | null>(null)
   const callRef = useRef<Call | null>(null)
   const leadIdRef = useRef<string | null>(null)
@@ -191,6 +193,10 @@ export function DialerProvider({ children }: { children: React.ReactNode }) {
         toast.error('No phone number on file for this lead.')
         return
       }
+      if (attendance.onBreak) {
+        toast.error('You are on a break. End your break to make calls.')
+        return
+      }
       leadIdRef.current = leadId || null
       callSidRef.current = null
       setCallee({ name, phone })
@@ -244,7 +250,7 @@ export function DialerProvider({ children }: { children: React.ReactNode }) {
         cleanupCall()
       }
     },
-    [state, ensureDevice, cleanupCall, endCall]
+    [state, ensureDevice, cleanupCall, endCall, attendance.onBreak]
   )
 
   // ── Inbound: a lead is calling one of our pool numbers back ────────────────

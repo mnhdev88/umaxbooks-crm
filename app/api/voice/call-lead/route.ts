@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { startOutboundCall } from '@/lib/voice/bland'
+import { openBreakFor } from '@/lib/attendance-server'
 
 /**
  * POST /api/voice/call-lead  — staff-triggered AI voice call from the lead detail UI.
@@ -28,6 +29,9 @@ export async function POST(req: NextRequest) {
   }
 
   const service = createServiceClient()
+  if (await openBreakFor(service, user.id)) {
+    return NextResponse.json({ error: 'You are on a break. End your break to make calls.' }, { status: 409 })
+  }
   const { data: lead } = await service
     .from('leads')
     .select('id, name, company_name, phone, city, business_type, gmb_category, website_url')

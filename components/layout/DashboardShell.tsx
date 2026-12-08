@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Sidebar } from './Sidebar'
 import { DialerProvider } from '@/components/dialer/DialerProvider'
+import { AttendanceProvider } from '@/components/attendance/AttendanceProvider'
 import { ChatWidget } from '@/components/messages/ChatWidget'
 import { OnlineContext } from './presence'
 import { usePoll } from '@/lib/use-poll'
@@ -120,7 +121,10 @@ export function DashboardShell({ userId, children }: { userId: string; children:
           )}
           <Sidebar profile={profile} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
           <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 flex flex-col">
-            <DialerProvider>{children}</DialerProvider>
+            {/* Attendance sits above the dialer so the dialer can refuse calls on a break. */}
+            <AttendanceProvider>
+              <DialerProvider>{children}</DialerProvider>
+            </AttendanceProvider>
           </main>
           <ChatWidget userId={userId} myName={profile.full_name ?? 'You'} myRole={profile.role} />
         </div>

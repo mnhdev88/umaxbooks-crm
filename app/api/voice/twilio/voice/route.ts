@@ -3,6 +3,7 @@ import twilio from 'twilio'
 import { toE164US, verifyTwilioRequest } from '@/lib/voice/twilio'
 import { createServiceClient } from '@/lib/supabase/service'
 import { selectCallerNumber } from '@/lib/voice/caller-numbers'
+import { openBreakFor } from '@/lib/attendance-server'
 
 /**
  * POST /api/voice/twilio/voice — TwiML webhook for the browser softphone.
@@ -40,6 +41,14 @@ export async function POST(req: NextRequest) {
 
   if (!to) {
     twiml.say('No destination number was provided. Goodbye.')
+    return xml(twiml)
+  }
+
+  // No outbound calls while the agent is on an attendance break. The browser
+  // refuses too; this is the authoritative check.
+  const agentUserId = agent.replace(/^agent_/, '')
+  if (/^[0-9a-f-]{36}$/i.test(agentUserId) && await openBreakFor(createServiceClient(), agentUserId)) {
+    twiml.say('You are on a break. End your break in the CRM to make calls. Goodbye.')
     return xml(twiml)
   }
 
