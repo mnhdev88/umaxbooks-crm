@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { SCOPE_DEFAULTS, DEFAULT_BUILD_ITEMS, sanitizeBuildItems } from '@/lib/scope-pdf'
 import { sanitizeScopeItems, CONTRACT_PACKAGES } from '@/lib/contract-plan'
+import { sanitizeScopeTemplate } from '@/lib/scope-template'
 
 // Same roles as the Contract tab / contracts API.
 const CAN_EDIT = ['admin', 'sales_agent', 'sales_manager']
@@ -119,6 +120,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       price_cpanel:    SCOPE_DEFAULTS.price_cpanel,
       doc_date:        todayIso(),
       notes:           '',
+      template:        null,
     },
   })
 }
@@ -178,6 +180,12 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   row.build_items = build
 
   row.notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim().slice(0, MAX_NOTES) : null
+
+  // The document's standard text, customised for this lead only. null (or
+  // absent) means the lead follows the master template in Settings.
+  row.template = body.template && typeof body.template === 'object' && !Array.isArray(body.template)
+    ? sanitizeScopeTemplate(body.template)
+    : null
 
   const service = createServiceClient()
   const { data, error } = await service

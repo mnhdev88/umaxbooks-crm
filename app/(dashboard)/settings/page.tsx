@@ -20,6 +20,7 @@ import { ReportingDaySetting } from '@/components/settings/ReportingDaySetting'
 import { KpiScorecardSettings } from '@/components/settings/KpiScorecardSettings'
 import { ManualKpiEntries } from '@/components/settings/ManualKpiEntries'
 import { ContractPackageDefaults } from '@/components/settings/ContractPackageDefaults'
+import { ScopeTemplateSetting } from '@/components/settings/ScopeTemplateSetting'
 
 export default async function SettingsPage({
   searchParams,
@@ -83,6 +84,7 @@ export default async function SettingsPage({
           <BusinessHoursSetting />
           <ReportingDaySetting />
           <ContractPackageDefaults />
+          <ScopeTemplateSetting />
         </>
       ),
     },

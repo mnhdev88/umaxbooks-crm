@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Lead } from '@/types'
-import { ClipboardList, Download, Eye, ListChecks, Loader2, Pencil, Plus, RotateCcw, Save, X } from 'lucide-react'
+import { ClipboardList, Download, Eye, FileText, ListChecks, Loader2, Pencil, Plus, RotateCcw, Save, X } from 'lucide-react'
 import {
   buildScopeHtml, downloadScopePdf, SCOPE_DEFAULTS, DEFAULT_BUILD_ITEMS, sanitizeBuildItems,
   type BuildItem, type ScopeDoc,
@@ -11,6 +11,10 @@ import {
   CONTRACT_PACKAGES, FALLBACK_PACKAGE_DEFAULTS, sanitizeScopeItems, type PackageDefaults,
 } from '@/lib/contract-plan'
 import { ScopeItemsEditor } from '@/components/contracts/ScopeItemsEditor'
+import { ScopeTemplateEditor } from '@/components/scope/ScopeTemplateEditor'
+import {
+  SCOPE_TEMPLATE_DEFAULT, cloneScopeTemplate, sanitizeScopeTemplate, type ScopeTemplate,
+} from '@/lib/scope-template'
 import { formatDate } from '@/lib/utils'
 
 interface Props {
@@ -64,6 +68,16 @@ function toDoc(row: Record<string, unknown> | null | undefined): ScopeDoc {
   }
 }
 
+/** The lead's own copy of the template text, or null to follow the master. */
+function toTemplate(v: unknown): ScopeTemplate | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? sanitizeScopeTemplate(v) : null
+}
+
+/** What "saved" is compared against to detect unsaved changes. */
+function snapshot(d: ScopeDoc, t: ScopeTemplate | null): string {
+  return JSON.stringify({ d, t })
+}
+
 export function ScopeTab({ lead }: Props) {
   const [doc, setDoc]             = useState<ScopeDoc>(EMPTY)
   const [savedJson, setSavedJson] = useState<string | null>(null)   // null = never saved
@@ -78,6 +92,9 @@ export function ScopeTab({ lead }: Props) {
   const [error, setError]         = useState('')
   const [notice, setNotice]       = useState('')
   const [mode, setMode]           = useState<'edit' | 'preview'>('edit')
+  // Standard text: the master template (Settings), or this lead's own copy.
+  const [masterTpl, setMasterTpl] = useState<ScopeTemplate>(SCOPE_TEMPLATE_DEFAULT)
+  const [customTpl, setCustomTpl] = useState<ScopeTemplate | null>(null)
 
   async function load() {
     setLoading(true)
@@ -87,9 +104,11 @@ export function ScopeTab({ lead }: Props) {
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error || 'Could not load the scope of work')
       const d = toDoc(json.scope)
+      const ct = toTemplate(json.scope?.template)
       setDoc(d)
+      setCustomTpl(ct)
       if (json.saved) {
-        setSavedJson(JSON.stringify(d))
+        setSavedJson(snapshot(d, ct))
         setUpdatedAt(json.scope.updated_at ?? null)
         setPrefilled(null)
         setScopeTouched(true)   // a saved list is deliberate; don't overwrite on package change
@@ -107,18 +126,24 @@ export function ScopeTab({ lead }: Props) {
 
   useEffect(() => { load() }, [lead.id])
 
-  // Admin-configured scope lines per package (Settings → Contract Packages).
+  // Admin-configured scope lines per package (Settings → Contract Packages)
+  // and the master Scope of Work text (Settings → Scope of Work Template).
   useEffect(() => {
     let cancelled = false
     fetch('/api/settings/contract-packages')
       .then(r => (r.ok ? r.json() : null))
       .then(d => { if (!cancelled && d?.defaults) setPkgDefaults(d.defaults) })
       .catch(() => { /* built-in defaults */ })
+    fetch('/api/settings/scope-template')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled && d?.template) setMasterTpl(sanitizeScopeTemplate(d.template)) })
+      .catch(() => { /* built-in text */ })
     return () => { cancelled = true }
   }, [])
 
-  const dirty = savedJson === null || JSON.stringify(doc) !== savedJson
-  const html  = useMemo(() => (mode === 'preview' ? buildScopeHtml(doc) : ''), [mode, doc])
+  const tpl   = customTpl ?? masterTpl
+  const dirty = savedJson === null || snapshot(doc, customTpl) !== savedJson
+  const html  = useMemo(() => (mode === 'preview' ? buildScopeHtml(doc, sanitizeScopeTemplate(tpl)) : ''), [mode, doc, tpl])
 
   const set = (k: keyof ScopeDoc) => (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
@@ -170,13 +195,15 @@ export function ScopeTab({ lead }: Props) {
       const res  = await fetch(`/api/leads/${lead.id}/scope`, {
         method:  'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify(doc),
+        body:    JSON.stringify({ ...doc, template: customTpl }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error || 'Could not save')
       const d = toDoc(json.scope)
+      const ct = toTemplate(json.scope?.template)
       setDoc(d)
-      setSavedJson(JSON.stringify(d))
+      setCustomTpl(ct)
+      setSavedJson(snapshot(d, ct))
       setUpdatedAt(json.scope.updated_at ?? null)
       setPrefilled(null)
       setNotice('Saved.')
@@ -191,7 +218,7 @@ export function ScopeTab({ lead }: Props) {
     setNotice('')
     setPdfBusy(true)
     try {
-      await downloadScopePdf(doc)
+      await downloadScopePdf(doc, sanitizeScopeTemplate(tpl))
     } catch (e) {
       setError(errMsg(e) || 'Could not create the PDF')
     }
@@ -383,10 +410,50 @@ export function ScopeTab({ lead }: Props) {
             />
           </section>
 
-          <p className="text-[11px] text-slate-600">
-            Everything else (growth-partner list, how it works, commitments, content, hosting &amp; SSL,
-            after launch and the signature block) is standard text. Use Preview to see it exactly as the PDF.
-          </p>
+          <section>
+            <SectionTitle>Template text</SectionTitle>
+            <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                <FileText size={14} className="text-orange-400" />
+                {customTpl ? (
+                  <>
+                    <p className="text-xs font-semibold text-slate-300">Customised for this lead</p>
+                    <span className="text-[11px] text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded-full">
+                      Template changes won’t apply here
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCustomTpl(null)}
+                      className="ml-auto flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-orange-400 transition-colors"
+                    >
+                      <RotateCcw size={11} /> Reset to template
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs font-semibold text-slate-300">Using the standard template</p>
+                    <button
+                      type="button"
+                      onClick={() => setCustomTpl(cloneScopeTemplate(masterTpl))}
+                      className="ml-auto flex items-center gap-1 text-xs font-medium text-orange-400 hover:text-orange-300 transition-colors"
+                    >
+                      <Pencil size={12} /> Edit text for this lead
+                    </button>
+                  </>
+                )}
+              </div>
+              {customTpl ? (
+                <ScopeTemplateEditor value={customTpl} onChange={setCustomTpl} variant="modal" />
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  The intro, growth-partner list, how it works, commitments, content, hosting &amp; SSL,
+                  payment wording, after launch, sign-off and company details come from the Scope of Work
+                  template (Settings → General). Edit them here to change the text for this client only.
+                  Use Preview to see it exactly as the PDF.
+                </p>
+              )}
+            </div>
+          </section>
         </div>
       )}
     </div>
