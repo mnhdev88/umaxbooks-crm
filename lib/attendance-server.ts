@@ -4,8 +4,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  attendanceDate, inWindow, readAttendanceSettings, weekday,
-  type AttendanceSettings, type BreakType,
+  attendanceDate, inWindow, personRules, readAttendanceSettings, scheduledStart, weekday,
+  type AttendanceSettings, type BreakType, type PersonRules, type UserOverride,
 } from '@/lib/attendance'
 
 export interface SessionRow {
@@ -19,6 +19,8 @@ export interface SessionRow {
   idle_seconds: number
   idle_count: number
   auto_closed: boolean
+  scheduled_start: string | null
+  late_minutes: number | null
 }
 
 export interface BreakRow {
@@ -50,6 +52,10 @@ export interface AttendanceStatus {
   required_hours:   number
   weekly_off:       boolean
   in_window:        boolean
+  /** Minutes late on the day's first clock-in (0 = on time); null if not stamped. */
+  late_minutes:     number | null
+  scheduled_start:  string | null
+  start_time:       string
   clocked_out_today: boolean
 }
 
@@ -59,8 +65,17 @@ function overlap(aStart: number, aEnd: number, bStart: number, bEnd: number): nu
   return Math.max(0, Math.min(aEnd, bEnd) - Math.max(aStart, bStart))
 }
 
-export function canClock(role: string | null | undefined, s: AttendanceSettings): boolean {
-  return !!role && s.roles.includes(role)
+/** The person's own override row, if any. */
+export async function readOverride(service: SupabaseClient, userId: string): Promise<UserOverride | null> {
+  const { data } = await service.from('attendance_user_settings').select('*').eq('user_id', userId).maybeSingle()
+  if (!data) return null
+  return { ...(data as UserOverride), required_hours: data.required_hours === null ? null : Number(data.required_hours) }
+}
+
+export async function rulesFor(
+  service: SupabaseClient, userId: string, role: string | null | undefined, s: AttendanceSettings,
+): Promise<PersonRules> {
+  return personRules(s, role, await readOverride(service, userId))
 }
 
 /** Open break for a user, or null. Used by the call routes to block calls on break. */
@@ -74,6 +89,7 @@ export async function getAttendanceStatus(
   service: SupabaseClient, userId: string, role: string | null | undefined, settings?: AttendanceSettings,
 ): Promise<AttendanceStatus> {
   const s = settings ?? await readAttendanceSettings(service)
+  const rules = await rulesFor(service, userId, role, s)
   const now = new Date()
   const nowMs = now.getTime()
 
@@ -102,9 +118,10 @@ export async function getAttendanceStatus(
     used[b.break_type] = (used[b.break_type] ?? 0) + 1
   }
   const openBreak = breaks.find(b => !b.ended_at) ?? null
+  const first = [...sessions].sort((a, b) => ms(a.clock_in) - ms(b.clock_in))[0]
 
   return {
-    enabled:  canClock(role, s),
+    enabled:  rules.enabled,
     now:      now.toISOString(),
     work_date: workDate,
     session:  session ? { id: session.id, clock_in: session.clock_in, work_date: session.work_date, outside_window: session.outside_window } : null,
@@ -117,9 +134,12 @@ export async function getAttendanceStatus(
     idle_seconds:   idle,
     breaks_used:    used,
     break_types:    s.break_types,
-    required_hours: s.required_hours,
-    weekly_off:     s.weekly_off.includes(weekday(workDate)),
+    required_hours: rules.required_hours,
+    weekly_off:     rules.weekly_off.includes(weekday(workDate)),
     in_window:      inWindow(now, s),
+    late_minutes:   first?.late_minutes ?? null,
+    scheduled_start: first?.scheduled_start ?? null,
+    start_time:     rules.start_time,
     clocked_out_today: !session && sessions.length > 0,
   }
 }
@@ -167,7 +187,8 @@ export async function runAttendanceAction(
   service: SupabaseClient, userId: string, role: string | null | undefined,
   action: AttendanceAction, opts: { breakType?: string }, settings: AttendanceSettings,
 ): Promise<{ warning?: string }> {
-  if (!canClock(role, settings)) throw new AttendanceError('Attendance is not enabled for your role.', 403)
+  const rules = await rulesFor(service, userId, role, settings)
+  if (!rules.enabled) throw new AttendanceError('Attendance is not enabled for you.', 403)
   const now = new Date()
   const nowIso = now.toISOString()
 
@@ -178,14 +199,31 @@ export async function runAttendanceAction(
   switch (action) {
     case 'clock_in': {
       if (session) return {}
-      const outside = !inWindow(now, settings)
+      const outside  = !inWindow(now, settings)
+      const workDate = attendanceDate(now, settings)
+
+      // Late marking, on the day's first clock-in only (and not on a weekly off).
+      const { count: earlier } = await service
+        .from('attendance_sessions').select('id', { count: 'exact', head: true })
+        .eq('user_id', userId).eq('work_date', workDate)
+      let late: { scheduled_start: string; late_minutes: number } | null = null
+      if (!earlier && !rules.weekly_off.includes(weekday(workDate))) {
+        const sched = scheduledStart(workDate, rules.start_time, settings)
+        const after = Math.floor((now.getTime() - sched.getTime()) / 60_000)
+        late = { scheduled_start: sched.toISOString(), late_minutes: after > settings.grace_minutes ? after : 0 }
+      }
+
       const { error } = await service.from('attendance_sessions').insert({
-        user_id: userId, work_date: attendanceDate(now, settings), clock_in: nowIso,
-        last_ping_at: nowIso, outside_window: outside,
+        user_id: userId, work_date: workDate, clock_in: nowIso,
+        last_ping_at: nowIso, outside_window: outside, ...(late ?? {}),
       })
       // 23505: another tab clocked in at the same moment; that's fine.
       if (error && error.code !== '23505') throw new AttendanceError(error.message, 500)
-      return outside ? { warning: 'You clocked in outside the working window. It has been recorded.' } : {}
+      const warnings = [
+        late?.late_minutes ? `You are ${fmtLate(late.late_minutes)} late (start time ${rules.start_time}).` : '',
+        outside ? 'You clocked in outside the working window. It has been recorded.' : '',
+      ].filter(Boolean)
+      return warnings.length ? { warning: warnings.join(' ') } : {}
     }
 
     case 'clock_out': {
@@ -231,4 +269,9 @@ export async function runAttendanceAction(
       return {}
     }
   }
+}
+
+function fmtLate(min: number): string {
+  const h = Math.floor(min / 60)
+  return h ? `${h}h ${min % 60}m` : `${min} min`
 }

@@ -21,6 +21,7 @@ import { KpiScorecardSettings } from '@/components/settings/KpiScorecardSettings
 import { ManualKpiEntries } from '@/components/settings/ManualKpiEntries'
 import { ContractPackageDefaults } from '@/components/settings/ContractPackageDefaults'
 import { ScopeTemplateSetting } from '@/components/settings/ScopeTemplateSetting'
+import { AttendanceSettings } from '@/components/settings/AttendanceSettings'
 
 export default async function SettingsPage({
   searchParams,
@@ -91,7 +92,12 @@ export default async function SettingsPage({
     {
       id: 'team',
       label: 'Team',
-      content: <UserManagement users={staff} currentUserId={user.id} />,
+      content: (
+        <>
+          <UserManagement users={staff} currentUserId={user.id} />
+          <AttendanceSettings staff={staff.map(u => ({ id: u.id, full_name: u.full_name, role: u.role }))} />
+        </>
+      ),
     },
     callsTab,
     {

@@ -104,6 +104,14 @@ export function AttendancePill() {
               <span>Clocked in {new Date(status.session!.clock_in).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
               <span>Breaks {fmtDuration(status.break_seconds + (br ? since : 0))}</span>
             </div>
+            {!!status.late_minutes && (
+              <p className="text-[11px] text-amber-400">
+                Late by {fmtDuration(status.late_minutes * 60)} today (start time {status.start_time}).
+              </p>
+            )}
+            {status.weekly_off && (
+              <p className="text-[11px] text-slate-400">Today is your weekly off.</p>
+            )}
             {status.session?.outside_window && (
               <p className="text-[11px] text-amber-400">Clocked in outside the working window.</p>
             )}

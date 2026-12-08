@@ -13,6 +13,7 @@
 // missing falls back to ATTENDANCE_DEFAULTS.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { localToUTC } from '@/lib/timezone'
 
 export interface BreakType {
   key:       string
@@ -197,4 +198,75 @@ export function fmtClock(totalSeconds: number): string {
   const m = Math.floor((s % 3600) / 60)
   const sec = s % 60
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`
+}
+
+// ---------------------------------------------------------------------------
+// Per-person overrides (attendance_user_settings). null = company default.
+// ---------------------------------------------------------------------------
+
+export interface UserOverride {
+  user_id:        string
+  /** true/false forces attendance on/off; null follows the role list. */
+  enabled:        boolean | null
+  start_time:     string | null
+  required_hours: number | null
+  weekly_off:     number[] | null
+}
+
+/** Roles shown in Settings (who can be ticked to clock in). */
+export const ATTENDANCE_ROLE_OPTIONS: { role: string; label: string }[] = [
+  { role: 'sales_agent',   label: 'Sales agent' },
+  { role: 'sales_manager', label: 'Sales manager' },
+  { role: 'developer',     label: 'Developer' },
+  { role: 'seo_agent',     label: 'SEO agent' },
+  { role: 'agent',         label: 'Agent' },
+  { role: 'admin',         label: 'Admin' },
+]
+
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+/** Cleans one override row from a request; returns null when the id is bad. */
+export function sanitizeOverride(v: unknown): UserOverride | null {
+  if (!v || typeof v !== 'object') return null
+  const r = v as Record<string, unknown>
+  if (typeof r.user_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(r.user_id)) return null
+  const hours = r.required_hours === null || r.required_hours === '' || r.required_hours === undefined
+    ? null : Number(r.required_hours)
+  return {
+    user_id:        r.user_id,
+    enabled:        typeof r.enabled === 'boolean' ? r.enabled : null,
+    start_time:     typeof r.start_time === 'string' && HHMM.test(r.start_time) ? r.start_time : null,
+    required_hours: hours !== null && Number.isFinite(hours) && hours >= 1 && hours <= 16 ? Math.round(hours * 4) / 4 : null,
+    weekly_off:     Array.isArray(r.weekly_off)
+      ? [...new Set(r.weekly_off.filter((x): x is number => Number.isInteger(x) && x >= 0 && x <= 6))].sort()
+      : null,
+  }
+}
+
+export interface PersonRules {
+  enabled:        boolean
+  start_time:     string
+  required_hours: number
+  weekly_off:     number[]
+}
+
+/** Company settings + the person's role and override → the rules that apply to them. */
+export function personRules(s: AttendanceSettings, role: string | null | undefined, o?: Partial<UserOverride> | null): PersonRules {
+  return {
+    enabled:        typeof o?.enabled === 'boolean' ? o.enabled : !!role && s.roles.includes(role),
+    start_time:     o?.start_time || s.default_start,
+    required_hours: typeof o?.required_hours === 'number' ? Number(o.required_hours) : s.required_hours,
+    weekly_off:     Array.isArray(o?.weekly_off) ? o.weekly_off : s.weekly_off,
+  }
+}
+
+/**
+ * The moment a person's shift is scheduled to start on an attendance day. A
+ * start time after midnight in a window that crosses midnight (e.g. 01:00 in
+ * 17:00–08:00) falls on the next calendar day.
+ */
+export function scheduledStart(workDate: string, startTime: string, s: Pick<AttendanceSettings, 'tz' | 'window_start' | 'window_end'>): Date {
+  const crosses = toMin(s.window_end) < toMin(s.window_start)
+  const date = crosses && toMin(startTime) < toMin(s.window_start) ? addDays(workDate, 1) : workDate
+  return new Date(localToUTC(`${date}T${startTime}`, s.tz))
 }
