@@ -37,12 +37,17 @@ const EMPTY: ScopeDoc = {
 }
 
 /** API row (nulls, numerics) → form state (strings). Rows saved before the
- *  Novelio layout have no keyword/go-live/price values, so they get defaults. */
+ *  Novelio layout have no keyword/go-live values, so they get defaults. A null
+ *  price is a deliberate blank ("no price"), so it stays blank. */
 function toDoc(row: Record<string, unknown> | null | undefined): ScopeDoc {
   const s = (v: unknown) => (typeof v === 'string' ? v : '')
   const n = (v: unknown, def: number) => {
     const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
     return String(Number.isFinite(x) ? x : def)
+  }
+  const price = (v: unknown) => {
+    const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
+    return Number.isFinite(x) ? String(x) : ''
   }
   const build = sanitizeBuildItems(row?.build_items)
   return {
@@ -54,9 +59,9 @@ function toDoc(row: Record<string, unknown> | null | undefined): ScopeDoc {
     account_manager: s(row?.account_manager),
     keyword_count:   n(row?.keyword_count,  SCOPE_DEFAULTS.keyword_count),
     golive_window:   s(row?.golive_window) || SCOPE_DEFAULTS.golive_window,
-    price_home:      n(row?.price_home,     SCOPE_DEFAULTS.price_home),
-    price_per_page:  n(row?.price_per_page, SCOPE_DEFAULTS.price_per_page),
-    price_cpanel:    n(row?.price_cpanel,   SCOPE_DEFAULTS.price_cpanel),
+    price_home:      price(row?.price_home),
+    price_per_page:  price(row?.price_per_page),
+    price_cpanel:    price(row?.price_cpanel),
     doc_date:        s(row?.doc_date) || todayIso(),
     notes:           s(row?.notes),
     package:           s(row?.package),
@@ -182,9 +187,10 @@ export function ScopeTab({ lead }: Props) {
       return setError('Local keywords must be a whole number from 1 to 100.')
     }
     for (const k of ['price_home', 'price_per_page', 'price_cpanel'] as const) {
+      if (doc[k].trim() === '') continue   // blank = no price, left out of the document
       const n = Number(doc[k])
-      if (doc[k].trim() === '' || !Number.isFinite(n) || n < 0) {
-        return setError('Enter a valid amount for every price.')
+      if (!Number.isFinite(n) || n < 0) {
+        return setError('Prices must be 0 or more. Leave a price blank to leave it out.')
       }
     }
     if (sanitizeBuildItems(doc.build_items).length === 0) {
@@ -396,6 +402,9 @@ export function ScopeTab({ lead }: Props) {
               <Field label="Each Additional Page" value={doc.price_per_page} onChange={set('price_per_page')} type="number" min={0} step={0.01} />
               <Field label="cPanel Access"        value={doc.price_cpanel}   onChange={set('price_cpanel')}   type="number" min={0} step={0.01} />
             </div>
+            <p className="text-[11px] text-slate-600 mt-2">
+              Leave a price blank to leave that line out of the document. With all three blank, no price table is shown.
+            </p>
           </section>
 
           <section>

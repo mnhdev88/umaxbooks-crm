@@ -155,10 +155,13 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   }
   row.keyword_count = kw
 
+  // Blank = no price (left out of the document); 0 is a real price.
   for (const k of PRICE_FIELDS) {
-    const n = Number(body[k])
-    if (body[k] === '' || body[k] == null || !Number.isFinite(n) || n < 0 || n > 1_000_000) {
-      return NextResponse.json({ error: 'Enter a valid amount for every price' }, { status: 400 })
+    const v = body[k]
+    if (v == null || (typeof v === 'string' && v.trim() === '')) { row[k] = null; continue }
+    const n = Number(v)
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) {
+      return NextResponse.json({ error: 'Prices must be 0 or more. Leave a price blank to leave it out.' }, { status: 400 })
     }
     row[k] = Math.round(n * 100) / 100
   }

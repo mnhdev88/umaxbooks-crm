@@ -96,10 +96,11 @@ const LINE  = '#E6ECF2'
 const SOFT  = '#F5F8FA'
 const MINT  = '#EEF6F2'
 
-/** "$199" for whole amounts, "$33.50" otherwise. */
-function money(v: string, fallback: number): string {
-  const n = v.trim() === '' ? fallback : Number(v)
-  const x = Number.isFinite(n) ? n : fallback
+/** "$199" for whole amounts, "$33.50" otherwise; null when blank (no price). */
+function money(v: string): string | null {
+  if (v.trim() === '') return null
+  const x = Number(v)
+  if (!Number.isFinite(x)) return null
   return `$${x.toLocaleString('en-US', {
     minimumFractionDigits: Number.isInteger(x) ? 0 : 2, maximumFractionDigits: 2,
   })}`
@@ -196,6 +197,14 @@ export function buildScopeHtml(d: ScopeDoc, tpl: ScopeTemplate = SCOPE_TEMPLATE_
 
   const T = tpl.titles
 
+  // A blank price is left out of the document; all blank -> no price table.
+  const home = money(d.price_home), perPage = money(d.price_per_page), cpanel = money(d.price_cpanel)
+  const priceRows: string[][] = [
+    ...(home    ? [['Home page',                           `<strong>${home}</strong>`]] : []),
+    ...(perPage ? [['Each additional page',                `approx. ${perPage} per page`]] : []),
+    ...(cpanel  ? [['cPanel access (only if you need it)', `approx. ${cpanel}`]] : []),
+  ]
+
   return `
 <div style="max-width:800px;margin:0 auto;background:#fff;border:1px solid ${LINE};color:#111;font-size:14px;font-family:'DM Sans',Arial,sans-serif;">
   <div data-pdf-block>
@@ -287,11 +296,7 @@ export function buildScopeHtml(d: ScopeDoc, tpl: ScopeTemplate = SCOPE_TEMPLATE_
 
   ${sec(T.payment,
     ps(tpl.payment_intro) +
-    grid(['Item', 'One-time price'], [
-      ['Home page',                            `<strong>${money(d.price_home, SCOPE_DEFAULTS.price_home)}</strong>`],
-      ['Each additional page',                 `approx. ${money(d.price_per_page, SCOPE_DEFAULTS.price_per_page)} per page`],
-      ['cPanel access (only if you need it)',  `approx. ${money(d.price_cpanel, SCOPE_DEFAULTS.price_cpanel)}`],
-    ], ['300px']) +
+    (priceRows.length ? grid(['Item', 'One-time price'], priceRows, ['300px']) : '') +
     ps(tpl.payment_after, 'margin-top:10px;') +
     bullets(tpl.payment_bullets.map(f)))}
 
