@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useMemo, useDeferredValue, useCallback } from 'react'
 import {
   DndContext,
   DragEndEvent,
@@ -42,7 +42,9 @@ const SORT_OPTIONS: { value: SortMode; label: string }[] = [
   { value: 'date_old',  label: 'Date Added (Oldest)' },
 ]
 
-export function KanbanBoard({ initialLeads, activityMap = {}, userRole, userId, stages }: KanbanBoardProps) {
+const EMPTY_ACTIVITY: ActivityMap = {}
+
+export function KanbanBoard({ initialLeads, activityMap = EMPTY_ACTIVITY, userRole, userId, stages }: KanbanBoardProps) {
   const [leads, setLeads]         = useState<Lead[]>(initialLeads)
   const [activeId, setActiveId]   = useState<string | null>(null)
   const [agents, setAgents]       = useState<Profile[]>([])
@@ -100,14 +102,18 @@ export function KanbanBoard({ initialLeads, activityMap = {}, userRole, userId, 
 
   const visibleStages = stages ?? PIPELINE_STAGES
 
+  // The box updates instantly; the (heavy) board re-filter/re-render follows
+  // the deferred copy, so typing never waits on redrawing every card.
+  const deferredSearch = useDeferredValue(search)
+
   // Filter leads by search query and selected agent
   const displayLeads = useMemo(() => {
     let result = leads
     if (filterAgentId) {
       result = result.filter(l => (l as any).assigned_agent_id === filterAgentId)
     }
-    if (search.trim()) {
-      const q = search.toLowerCase()
+    const q = deferredSearch.trim().toLowerCase()
+    if (q) {
       result = result.filter(l =>
         l.company_name?.toLowerCase().includes(q) ||
         l.name?.toLowerCase().includes(q) ||
@@ -116,7 +122,7 @@ export function KanbanBoard({ initialLeads, activityMap = {}, userRole, userId, 
       )
     }
     return result
-  }, [leads, search, filterAgentId])
+  }, [leads, deferredSearch, filterAgentId])
 
   const FOLLOWUP_TERMINAL = new Set(['Live', 'Completed', 'Lost', 'Disqualified'])
   const FOLLOWUP_DAYS     = 5
@@ -135,7 +141,7 @@ export function KanbanBoard({ initialLeads, activityMap = {}, userRole, userId, 
     return pending[0] ?? null
   }
 
-  const columns = visibleStages.reduce<Record<PipelineStatus, Lead[]>>((acc, stage) => {
+  const columns = useMemo(() => visibleStages.reduce<Record<PipelineStatus, Lead[]>>((acc, stage) => {
     const list = displayLeads.filter((l) => l.status === stage)
     if (sortMode === 'name_asc') {
       list.sort((a, b) => (a.company_name || '').localeCompare(b.company_name || ''))
@@ -169,7 +175,10 @@ export function KanbanBoard({ initialLeads, activityMap = {}, userRole, userId, 
     }
     acc[stage] = list
     return acc
-  }, {} as Record<PipelineStatus, Lead[]>)
+  }, {} as Record<PipelineStatus, Lead[]>),
+  // isFollowupDue / getNextCallback are pure helpers defined in this component.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [displayLeads, sortMode, visibleStages])
 
   const activeLead = activeId ? leads.find((l) => l.id === activeId) : null
 
@@ -206,6 +215,11 @@ export function KanbanBoard({ initialLeads, activityMap = {}, userRole, userId, 
       type: 'info',
     })
   }
+
+  // Stable callback for the memoized columns; always runs the latest handler.
+  const reassignRef = useRef(handleReassign)
+  useEffect(() => { reassignRef.current = handleReassign })
+  const onReassign = useCallback((leadId: string, agentId: string) => reassignRef.current(leadId, agentId), [])
 
   async function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event
@@ -368,7 +382,7 @@ export function KanbanBoard({ initialLeads, activityMap = {}, userRole, userId, 
               userRole={userRole}
               userId={userId}
               agents={agents}
-              onReassign={handleReassign}
+              onReassign={onReassign}
               activityMap={stage === 'Contacted' ? activityMap : undefined}
             />
           ))}

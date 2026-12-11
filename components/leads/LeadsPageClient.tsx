@@ -481,7 +481,17 @@ export function LeadsPageClient({
   const fileRef = useRef<HTMLInputElement>(null)
 
   // Keep the search box in sync when the URL changes elsewhere (e.g. "Clear filter").
-  useEffect(() => { setSearchInput(filters.q) }, [filters.q])
+  // Only for changes we did NOT make ourselves: when our own debounced search
+  // lands, the user has often typed more since, and overwriting the box with
+  // the (older, trimmed) URL value would eat those keystrokes.
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pushedQ = useRef(filters.q)
+  useEffect(() => {
+    if (filters.q === pushedQ.current) return
+    pushedQ.current = filters.q
+    if (searchTimer.current) clearTimeout(searchTimer.current)
+    setSearchInput(filters.q)
+  }, [filters.q])
 
   // ── URL-driven filtering ───────────────────────────────────────
   // The server reads these params and returns the matching page, so filters /
@@ -497,11 +507,15 @@ export function LeadsPageClient({
     router.push(qs ? `/leads?${qs}` : '/leads')
   }
 
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   function onSearchChange(v: string) {
     setSearchInput(v)
     if (searchTimer.current) clearTimeout(searchTimer.current)
-    searchTimer.current = setTimeout(() => setParams({ q: v.trim() || null }), 350)
+    searchTimer.current = setTimeout(() => {
+      const q = v.trim()
+      if (q === pushedQ.current) return   // e.g. only a trailing space was added
+      pushedQ.current = q
+      setParams({ q: q || null })
+    }, 350)
   }
 
   const [showFilters, setShowFilters] = useState(false)

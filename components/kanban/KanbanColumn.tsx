@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, memo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Lead, PipelineStatus, Profile } from '@/types'
@@ -36,7 +36,8 @@ const STATUS_COLUMN_COLORS: Record<string, string> = {
   Disqualified: 'border-slate-500',
 }
 
-export function KanbanColumn({ status, leads, userRole, userId, agents, onReassign, activityMap }: KanbanColumnProps) {
+// memo: while searching, columns whose cards didn't change skip re-rendering.
+export const KanbanColumn = memo(function KanbanColumn({ status, leads, userRole, userId, agents, onReassign, activityMap }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: status })
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
 
@@ -116,4 +117,4 @@ export function KanbanColumn({ status, leads, userRole, userId, agents, onReassi
       )}
     </div>
   )
-}
+})
