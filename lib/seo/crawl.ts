@@ -82,6 +82,19 @@ export async function auditUrl(rawUrl: string) {
 
   const html = await resp.text()
   const $ = cheerio.load(html)
+
+  // Host firewalls (LiteSpeed reCAPTCHA, Cloudflare, Sucuri, Imunify) often
+  // answer a datacenter IP with a 200 challenge page. Scoring that page would
+  // open bogus issues (no H1, 8 words…) and keep real fixes from closing, so
+  // treat it as an unreachable site instead.
+  const pageTitle = $('title').first().text().trim()
+  if (
+    /bot verification|just a moment|attention required|access denied|security check|are you human|captcha/i.test(pageTitle) ||
+    /lsrecaptcha|cf-challenge|challenge-platform|sucuri_cloudproxy|imunify360/i.test(html.slice(0, 20000))
+  ) {
+    throw new Error(`Blocked by the site's bot protection ("${pageTitle || 'challenge page'}"). Whitelist our server IP in the site's firewall, then run the check again.`)
+  }
+
   const finalUrl = resp.url || url
   const origin = new URL(finalUrl).origin
 
