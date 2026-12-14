@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { Clock, Coffee, Loader2, LogIn, LogOut, Play } from 'lucide-react'
 import { useAttendance } from './AttendanceProvider'
 import { fmtClock, fmtDuration } from '@/lib/attendance'
@@ -177,6 +178,11 @@ export function AttendancePill() {
               </button>
             )}
           </div>
+
+          <Link href="/attendance" onClick={() => setOpen(false)}
+            className="block text-center text-[11px] text-slate-400 hover:text-orange-300 transition-colors">
+            My timesheet
+          </Link>
         </div>
       )}
     </div>

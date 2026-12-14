@@ -7,7 +7,7 @@ import Image from 'next/image'
 import type { LucideIcon } from 'lucide-react'
 import {
   LayoutDashboard, Users, Code2, BarChart3, Settings, LogOut,
-  Activity, MonitorPlay, ClipboardList, Globe, X, Bell, Mail, UserCircle, LifeBuoy, Kanban, MailX, Hammer, ChevronDown, PhoneCall, UsersRound, Gauge, Briefcase, MessageSquare, MessageCircle, CalendarDays, Images, MessageSquarePlus, FileSignature, Inbox, Search,
+  Activity, MonitorPlay, ClipboardList, Globe, X, Bell, Mail, UserCircle, LifeBuoy, Kanban, MailX, Hammer, ChevronDown, PhoneCall, UsersRound, Gauge, Briefcase, MessageSquare, MessageCircle, CalendarDays, Images, MessageSquarePlus, FileSignature, Inbox, Search, Clock,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -118,6 +118,7 @@ const salesManagerSections: NavSection[] = [
   { label: 'Team', items: [
     { href: '/team',            label: 'My Team',            icon: UsersRound },
     { href: '/team-activity',   label: 'Team Activity',      icon: Activity },
+    { href: '/attendance',      label: 'Attendance',         icon: Clock },
     { href: '/approvals',       label: 'Approvals',          icon: ClipboardList },
     { href: '/note-approvals',  label: 'Note Approvals',     icon: MessageSquarePlus },
     { href: '/reports',         label: 'Reports',            icon: BarChart3 },
@@ -158,6 +159,7 @@ const adminSections: NavSection[] = [
     { href: '/reports',       label: 'Reports',       icon: BarChart3 },
     { href: '/team',          label: 'Team',          icon: UsersRound },
     { href: '/team-activity', label: 'Team Activity', icon: Activity },
+    { href: '/attendance',    label: 'Attendance',    icon: Clock },
     { href: '/clients',       label: 'Clients',       icon: Globe },
     { href: '/seo',           label: 'SEO Health',    icon: Gauge },
     { href: '/careers',       label: 'Careers',       icon: Briefcase },
