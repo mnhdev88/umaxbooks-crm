@@ -124,6 +124,8 @@ export async function POST(req: NextRequest) {
         method: 'POST',
       })
       addClient(dial, clientIdentityForUser(ownerUserId), leadId, leadName, { name: lineName, to })
+      // A phone app configured for this line rings from the first second, alongside the owner.
+      addExtraClients(dial, to)
       return xml(twiml)
     }
 
@@ -137,8 +139,16 @@ export async function POST(req: NextRequest) {
     const owner = req.nextUrl.searchParams.get('owner') || null
 
     if (params.DialCallStatus === 'completed') {
-      // The owner took it. Nothing left to do; the empty response ends the call.
-      await markOutcome(supabase, callSid, 'answered-owner', owner)
+      // Someone took it. Usually the owner, but a phone app rings in this stage too
+      // (TWILIO_EXTRA_INBOUND_CLIENTS), so check which leg connected before crediting them.
+      const answeredBy = extraInboundClients(to).length
+        ? await userIdForDialLeg(params.DialCallSid)
+        : owner
+      if (answeredBy && answeredBy === owner) {
+        await markOutcome(supabase, callSid, 'answered-owner', owner)
+      } else {
+        await markOutcome(supabase, callSid, 'answered-hunt', answeredBy)
+      }
       return xml(twiml)
     }
 
@@ -374,8 +384,7 @@ async function huntTwiml(
   const ids = (staff || [])
     .map((s: { id: string }) => s.id)
     .filter((id) => id !== opts.excludeUserId)
-
-  if (ids.length === 0) {
+  if (ids.length === 0 && extraInboundClients(opts.to).length === 0) {
     twiml.redirect(next('voicemail', { leadId: opts.leadId, owner: opts.excludeUserId }))
     return xml(twiml)
   }
@@ -396,8 +405,40 @@ async function huntTwiml(
       to: opts.to,
     })
   }
+  addExtraClients(dial, opts.to)
 
   return xml(twiml)
+}
+
+/**
+ * Extra Twilio Client identities (phone apps on the same Twilio account, e.g. the
+ * Team Dialer mobile app) that ring alongside the CRM for a given line, from
+ * TWILIO_EXTRA_INBOUND_CLIENTS. Comma-separated entries, each either
+ *   "Najeeb"                 — ring on every line, or
+ *   "+16572206978:Najeeb"    — ring only when that number is called.
+ * They aren't CRM users, so an answer there is logged as 'answered-hunt' with no agent.
+ */
+function extraInboundClients(to: string): string[] {
+  const out: string[] = []
+  for (const raw of (process.env.TWILIO_EXTRA_INBOUND_CLIENTS || '').split(',')) {
+    const entry = raw.trim()
+    if (!entry) continue
+    const sep = entry.lastIndexOf(':')
+    const number = sep > 0 ? entry.slice(0, sep).trim() : null
+    const identity = (sep > 0 ? entry.slice(sep + 1) : entry).trim().replace(/[^a-zA-Z0-9_-]/g, '')
+    if (identity && (!number || number === to) && !out.includes(identity)) out.push(identity)
+  }
+  return out
+}
+
+/** Ring this line's extra phone-app identities on the given <Dial>. */
+function addExtraClients(dial: ReturnType<twilio.twiml.VoiceResponse['dial']>, to: string) {
+  for (const identity of extraInboundClients(to)) {
+    const client = dial.client()
+    client.identity(identity)
+    // The Team Dialer app reads calledNumber to show which line rang.
+    client.parameter({ name: 'calledNumber', value: to })
+  }
 }
 
 /**
