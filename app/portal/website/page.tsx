@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { ExternalLink, Globe2, Server, Shield, Wrench, Mail } from 'lucide-react'
 import { LiveSite, ClientEmail } from '@/types'
@@ -30,7 +31,7 @@ function ExpiryBadge({ date }: { date: string }) {
 
 export default async function PortalWebsitePage() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { leadId } = await getPortalLeadId()

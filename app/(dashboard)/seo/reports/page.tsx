@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Profile } from '@/types'
@@ -11,7 +12,7 @@ import { SeoReportsClient } from '@/components/seo/SeoReportsClient'
 export default async function SeoReportsPage() {
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { data: profile } = await supabase

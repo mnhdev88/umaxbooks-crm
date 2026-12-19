@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 
 // Per-user KPI scorecard overrides for one team member (backed by
@@ -19,7 +20,7 @@ interface Ctx { params: Promise<{ agentId: string }> }
 
 async function loadAccess(agentId: string) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
 
   const { data: me } = await supabase.from('profiles').select('id, role').eq('id', user.id).single()

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { attendanceDate, readAttendanceSettings } from '@/lib/attendance'
 import {
@@ -16,7 +17,7 @@ import {
 
 export async function GET(req: NextRequest) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const { data: me } = await supabase.from('profiles').select('id, full_name, role').eq('id', user.id).single()
   if (!me || me.role === 'client') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

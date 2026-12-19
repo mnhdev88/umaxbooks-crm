@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Profile } from '@/types'
@@ -7,15 +8,15 @@ import { NoteApprovalsClient, type NoteApproval } from '@/components/admin/NoteA
 export default async function NoteApprovalsPage() {
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
-  if (!profile || (profile.role !== 'admin' && profile.role !== 'sales_manager')) redirect('/')
-
-  // Every note a sales agent submitted — the request rows. Manager replies are
-  // pulled separately below and attached to the request they answered.
-  const { data: rows } = await supabase
+  const [{ data: profile }, { data: team }, { data: rows }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    supabase.from('profiles').select('id').eq('manager_id', user.id),
+    // Every note a sales agent submitted — the request rows. Manager replies are
+    // in here too, and get attached below to the request they answered.
+    supabase
     .from('audit_notes')
     .select(`
       id, lead_id, note, created_at, approval_status, decline_reason, reviewed_at, source_note_id,
@@ -24,15 +25,15 @@ export default async function NoteApprovalsPage() {
       lead:leads(id, company_name, name, slug, status, website_url)
     `)
     .order('created_at', { ascending: false })
-    .limit(500)
+    .limit(500),
+  ])
+  if (!profile || (profile.role !== 'admin' && profile.role !== 'sales_manager')) redirect('/')
 
   const all = (rows || []) as any[]
 
   // A sales manager only reviews their own team's agents; admins see everything.
   let teamIds: Set<string> | null = null
   if (profile.role === 'sales_manager') {
-    const { data: team } = await supabase
-      .from('profiles').select('id').eq('manager_id', user.id)
     teamIds = new Set((team || []).map((t: any) => t.id))
   }
 

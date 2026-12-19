@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect, notFound } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { StatusBadge } from '@/components/ui/Badge'
@@ -84,18 +85,21 @@ export default async function LeadDetailPage({ params, searchParams }: PageProps
   const { tab } = await searchParams
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  // Independent lookups go out together: each await is a full round trip to the DB.
+  const [{ data: profile }, { data: lead }, { data: agents }, { data: developers }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    supabase
+      .from('leads')
+      .select('*, assigned_agent:profiles!leads_assigned_agent_id_fkey(id, full_name, email, role)')
+      .eq('id', id)
+      .single(),
+    supabase.from('profiles').select('*').in('role', ['agent', 'sales_agent', 'sales_manager', 'admin']),
+    supabase.from('profiles').select('*').eq('role', 'developer'),
+  ])
   if (!profile) redirect('/login')
-
-  const { data: lead } = await supabase
-    .from('leads')
-    .select('*, assigned_agent:profiles!leads_assigned_agent_id_fkey(id, full_name, email, role)')
-    .eq('id', id)
-    .single()
-
   if (!lead) notFound()
 
   // Prev/next neighbours (RLS-scoped: skips leads this user can't see).
@@ -103,24 +107,22 @@ export default async function LeadDetailPage({ params, searchParams }: PageProps
   const orderCol = lead.lead_number != null ? 'lead_number' : 'created_at'
   const cursor   = lead.lead_number != null ? lead.lead_number : lead.created_at
 
-  const { data: prevLead } = await supabase
-    .from('leads')
-    .select('id, lead_number')
-    .lt(orderCol, cursor)
-    .order(orderCol, { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  const { data: nextLead } = await supabase
-    .from('leads')
-    .select('id, lead_number')
-    .gt(orderCol, cursor)
-    .order(orderCol, { ascending: true })
-    .limit(1)
-    .maybeSingle()
-
-  const { data: agents } = await supabase.from('profiles').select('*').in('role', ['agent', 'sales_agent', 'sales_manager', 'admin'])
-  const { data: developers } = await supabase.from('profiles').select('*').eq('role', 'developer')
+  const [{ data: prevLead }, { data: nextLead }] = await Promise.all([
+    supabase
+      .from('leads')
+      .select('id, lead_number')
+      .lt(orderCol, cursor)
+      .order(orderCol, { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('leads')
+      .select('id, lead_number')
+      .gt(orderCol, cursor)
+      .order(orderCol, { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ])
 
   const stars = lead.gmb_review_rating
     ? '★'.repeat(Math.min(Math.floor(lead.gmb_review_rating), 5)) +

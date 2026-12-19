@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Profile } from '@/types'
@@ -7,27 +8,44 @@ import { DemosClient, DemoRow } from '@/components/demos/DemosClient'
 export default async function DemosPage() {
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  // Independent lookups go out together: each await is a full round trip to the DB.
+  const [{ data: profile }, { data: demos }, { data: builds }, { data: inProgress }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    // All demos that carry a link, newest first. The `!inner` join on leads means
+    // RLS naturally scopes this to leads the user can see (sales agents → their own
+    // leads; admin/managers → everything).
+    supabase
+      .from('demos')
+      .select(`
+        id, temp_url, demo_version, upload_date, created_at, lead_id,
+        developer:profiles(full_name),
+        lead:leads!inner(id, company_name, name, city, status,
+          assigned_agent:profiles!leads_assigned_agent_id_fkey(id, full_name))
+      `)
+      .not('temp_url', 'is', null)
+      .order('created_at', { ascending: false }),
+    // Build state (098), so a demo that's underway shows up before it has a URL.
+    supabase
+      .from('demo_builds')
+      .select('lead_id, status, started_at, developer:profiles(full_name)'),
+    // Same, with the lead embedded, for demos that have no demos row yet.
+    supabase
+      .from('demo_builds')
+      .select(`
+        id, lead_id, status, started_at,
+        developer:profiles(full_name),
+        lead:leads!inner(id, company_name, name, city, status,
+          assigned_agent:profiles!leads_assigned_agent_id_fkey(id, full_name))
+      `)
+      .eq('status', 'building')
+      .order('started_at', { ascending: false }),
+  ])
   if (!profile) redirect('/login')
   // Base "agent" role has no Demo tab anywhere else — keep it out of here too.
   if (profile.role === 'agent') redirect('/')
-
-  // All demos that carry a link, newest first. The `!inner` join on leads means
-  // RLS naturally scopes this to leads the user can see (sales agents → their own
-  // leads; admin/managers → everything).
-  const { data: demos } = await supabase
-    .from('demos')
-    .select(`
-      id, temp_url, demo_version, upload_date, created_at, lead_id,
-      developer:profiles(full_name),
-      lead:leads!inner(id, company_name, name, city, status,
-        assigned_agent:profiles!leads_assigned_agent_id_fkey(id, full_name))
-    `)
-    .not('temp_url', 'is', null)
-    .order('created_at', { ascending: false })
 
   // Approval status is keyed by demo_url on project_approvals (same match the
   // per-lead Demo tab uses). Fetch once for all visible leads and map by url.
@@ -44,11 +62,6 @@ export default async function DemosPage() {
   for (const a of approvals || []) {
     if (a.demo_url && !approvalByUrl[a.demo_url]) approvalByUrl[a.demo_url] = a
   }
-
-  // Build state (098), so a demo that's underway shows up before it has a URL.
-  const { data: builds } = await supabase
-    .from('demo_builds')
-    .select('lead_id, status, started_at, developer:profiles(full_name)')
 
   const buildByLead: Record<string, any> = {}
   for (const b of builds || []) buildByLead[(b as any).lead_id] = b
@@ -83,17 +96,6 @@ export default async function DemosPage() {
   // page had. Surface them as their own cards so "where does everything stand"
   // is answerable at a glance.
   const leadIdsWithDemo = new Set(rows.map(r => r.leadId))
-  const { data: inProgress } = await supabase
-    .from('demo_builds')
-    .select(`
-      id, lead_id, status, started_at,
-      developer:profiles(full_name),
-      lead:leads!inner(id, company_name, name, city, status,
-        assigned_agent:profiles!leads_assigned_agent_id_fkey(id, full_name))
-    `)
-    .eq('status', 'building')
-    .order('started_at', { ascending: false })
-
   for (const b of (inProgress || []) as any[]) {
     if (leadIdsWithDemo.has(b.lead_id)) continue
     rows.push({

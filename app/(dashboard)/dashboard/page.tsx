@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Profile, PIPELINE_STAGES } from '@/types'
@@ -74,14 +75,16 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   const { from, to } = await searchParams
   const { fromISO, toISO, label } = resolveRange(from, to)
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  const [{ data: profile }, { data, error }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    supabase.rpc('report_executive_summary', { from_ts: fromISO ?? null, to_ts: toISO ?? null }),
+  ])
   if (!profile) redirect('/login')
   if (!['admin', 'sales_agent', 'sales_manager'].includes(profile.role)) redirect('/')
 
-  const { data, error } = await supabase.rpc('report_executive_summary', { from_ts: fromISO ?? null, to_ts: toISO ?? null })
   const s: ExecSummary = error || !data ? EMPTY : { ...EMPTY, ...(data as ExecSummary) }
 
   const totalLeads = Object.values(s.leads_by_status).reduce((a, b) => a + Number(b), 0)

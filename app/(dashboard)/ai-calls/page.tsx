@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Profile } from '@/types'
@@ -13,14 +14,18 @@ export default async function AICallsPage({ searchParams }: PageProps) {
   const supabase = await createClient()
   const { from, to } = await searchParams
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
+  const [{ data: profile }, { data: tzRows }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    // For the date range below. Both keys are readable by any authenticated user,
+    // so this works for every role.
+    supabase
+      .from('app_settings')
+      .select('key, value')
+      .in('key', ['business_timezone', 'report_timezone']),
+  ])
   if (!profile) redirect('/login')
 
   // Sales agents only see calls for leads assigned to them (mirrors Email Status scoping).
@@ -42,11 +47,6 @@ export default async function AICallsPage({ searchParams }: PageProps) {
   // their own boundary. startHour: 0 is what makes resolveReportingRange do that.
   // business_timezone (099) is where the office is; report_timezone (074) is the
   // older reporting anchor it falls back to — same precedence as lib/business-hours.
-  // Both keys are readable by any authenticated user, so this works for every role.
-  const { data: tzRows } = await supabase
-    .from('app_settings')
-    .select('key, value')
-    .in('key', ['business_timezone', 'report_timezone'])
   const tzMap = new Map(
     ((tzRows || []) as { key: string; value: string | null }[]).map(r => [r.key, r.value?.trim()])
   )
@@ -71,10 +71,6 @@ export default async function AICallsPage({ searchParams }: PageProps) {
   if (fromISO) query = query.gte('created_at', fromISO)
   if (toISO)   query = query.lt('created_at', toISO)
 
-  const { data: calls, error: callsErr } = await query
-  if (callsErr) console.error('[ai-calls] voice_calls query failed:', callsErr)
-  const rows = (calls || []) as VoiceCallWithLead[]
-
   // Summary counts come from the DATABASE, not from `rows`. Counting the fetched array
   // silently reported the .limit(500) above instead of reality — with ~1,900 calls the
   // tiles read "500 total / 0 AI", because every AI call is older than the 500th row.
@@ -96,7 +92,8 @@ export default async function AICallsPage({ searchParams }: PageProps) {
     return q
   }
 
-  const [total, dialer, inbound, ai, interested, dnc] = await Promise.all([
+  const [{ data: calls, error: callsErr }, total, dialer, inbound, ai, interested, dnc] = await Promise.all([
+    query,
     baseCount(),
     // Dialer excludes inbound: callbacks are provider='twilio' too, and counting them
     // here would double-count them against the Incoming tile.
@@ -106,6 +103,8 @@ export default async function AICallsPage({ searchParams }: PageProps) {
     baseCount().in('interested', ['yes', 'maybe']),
     baseCount().eq('do_not_call', true),
   ])
+  if (callsErr) console.error('[ai-calls] voice_calls query failed:', callsErr)
+  const rows = (calls || []) as VoiceCallWithLead[]
 
   const isInbound = (c: VoiceCallWithLead) => c.direction === 'inbound'
   const stats = {

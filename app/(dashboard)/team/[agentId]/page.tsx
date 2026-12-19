@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Header } from '@/components/layout/Header'
@@ -32,19 +33,20 @@ export default async function AgentProfilePage({ params, searchParams }: PagePro
   const { from, to } = await searchParams
   const { fromISO, toISO, label } = resolveRange(from, to)
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  const [{ data: profile }, { data: agent }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    supabase
+      .from('profiles')
+      .select('id, full_name, email, role, manager_id, created_at')
+      .eq('id', agentId)
+      .single(),
+  ])
   const isAdmin = profile?.role === 'admin'
   const isManager = profile?.role === 'sales_manager'
   if (!profile || (!isAdmin && !isManager)) redirect('/')
-
-  const { data: agent } = await supabase
-    .from('profiles')
-    .select('id, full_name, email, role, manager_id, created_at')
-    .eq('id', agentId)
-    .single()
   if (!agent) redirect('/team')
 
   // A manager may only open agents on their own team (or their own profile).
@@ -63,7 +65,10 @@ export default async function AgentProfilePage({ params, searchParams }: PagePro
     return q
   }
 
-  const [addedRes, completedRes, demosRes, assignedRes, dealsRes] = await Promise.all([
+  const [
+    addedRes, completedRes, demosRes, assignedRes, dealsRes,
+    { data: openLeads }, { data: activity }, { data: assignedLeads },
+  ] = await Promise.all([
     rangeCount('activity_logs', 'created_at', q => q.eq('user_id', agentId).eq('action', 'Lead Created')),
     rangeCount('leads', 'updated_at', q => q.eq('assigned_agent_id', agentId).eq('status', 'Completed')),
     rangeCount('appointments', 'created_at', q => q.eq('created_by', agentId).not('appointment_datetime', 'is', null)),
@@ -80,6 +85,26 @@ export default async function AgentProfilePage({ params, searchParams }: PagePro
       if (toISO) q = q.lt('updated_at', toISO)
       return q
     })(),
+    // Current workload (a "right now" snapshot — not date-filtered)
+    supabase
+      .from('leads')
+      .select('status')
+      .eq('assigned_agent_id', agentId)
+      .not('status', 'in', notTerminal),
+    // Recent activity
+    supabase
+      .from('activity_logs')
+      .select('id, action, details, created_at, leads(id, company_name)')
+      .eq('user_id', agentId)
+      .order('created_at', { ascending: false })
+      .limit(20),
+    // Assigned leads (most recently touched)
+    supabase
+      .from('leads')
+      .select('id, company_name, name, status, updated_at')
+      .eq('assigned_agent_id', agentId)
+      .order('updated_at', { ascending: false })
+      .limit(50),
   ])
 
   const deals = (dealsRes.data as { final_payment_amount: number | null }[] | null) || []
@@ -95,33 +120,11 @@ export default async function AgentProfilePage({ params, searchParams }: PagePro
   ]
 
   // ── Current workload (a "right now" snapshot — not date-filtered) ────────
-  const { data: openLeads } = await supabase
-    .from('leads')
-    .select('status')
-    .eq('assigned_agent_id', agentId)
-    .not('status', 'in', notTerminal)
-
   const byStage = PIPELINE_STAGES
     .filter(s => !TERMINAL.includes(s))
     .map(stage => ({ stage, count: openLeads?.filter(l => l.status === stage).length || 0 }))
     .filter(s => s.count > 0)
   const openTotal = openLeads?.length || 0
-
-  // ── Recent activity ─────────────────────────────────────────────────────
-  const { data: activity } = await supabase
-    .from('activity_logs')
-    .select('id, action, details, created_at, leads(id, company_name)')
-    .eq('user_id', agentId)
-    .order('created_at', { ascending: false })
-    .limit(20)
-
-  // ── Assigned leads (most recently touched) ──────────────────────────────
-  const { data: assignedLeads } = await supabase
-    .from('leads')
-    .select('id, company_name, name, status, updated_at')
-    .eq('assigned_agent_id', agentId)
-    .order('updated_at', { ascending: false })
-    .limit(50)
 
   return (
     <>

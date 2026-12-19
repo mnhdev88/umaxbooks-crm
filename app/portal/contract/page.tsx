@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { FileText, Download, CheckCircle } from 'lucide-react'
 import { getPortalLeadId } from '@/lib/portal-context'
@@ -6,7 +7,7 @@ import { readSchedule, readScopeItems, prettyDate, usd } from '@/lib/contract-pl
 
 export default async function PortalContractPage() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { leadId } = await getPortalLeadId()

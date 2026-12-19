@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { canViewEmailThread } from '@/lib/email-conversations'
 
 // GET ?lead_id= — every email in a lead's conversation (oldest first), with bodies.
@@ -7,7 +8,7 @@ import { canViewEmailThread } from '@/lib/email-conversations'
 
 async function authorize(leadId: string | null) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   if (!leadId) return { error: NextResponse.json({ error: 'lead_id required' }, { status: 400 }) }
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()

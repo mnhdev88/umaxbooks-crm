@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Profile, ChatContact, ChatConversation } from '@/types'
@@ -10,11 +11,19 @@ export const dynamic = 'force-dynamic'
 export default async function MessagesPage() {
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles').select('*').eq('id', user.id).single()
+  const [{ data: profile }, { data: contactsRaw }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    // Everyone you can DM: all staff except yourself.
+    supabase
+      .from('profiles')
+      .select('id, full_name, role, avatar_url, last_seen_at')
+      .neq('role', 'client')
+      .neq('id', user.id)
+      .order('full_name'),
+  ])
   if (!profile) redirect('/login')
 
   // Staff-only feature; clients live in the separate portal.
@@ -32,13 +41,6 @@ export default async function MessagesPage() {
     await supabase.rpc('get_or_create_team_group')
   }
 
-  // Everyone you can DM: all staff except yourself.
-  const { data: contactsRaw } = await supabase
-    .from('profiles')
-    .select('id, full_name, role, avatar_url, last_seen_at')
-    .neq('role', 'client')
-    .neq('id', user.id)
-    .order('full_name')
   const contacts = (contactsRaw ?? []) as ChatContact[]
 
   // Admins have no team of their own, so they choose whose channel to open.

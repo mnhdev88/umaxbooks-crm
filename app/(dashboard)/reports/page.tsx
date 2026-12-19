@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Profile, PIPELINE_STAGES } from '@/types'
@@ -22,7 +23,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   const dayCfg = await getReportDayConfig(supabase)
   const { fromISO, toISO, label } = resolveReportingRange(from, to, dayCfg)
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()

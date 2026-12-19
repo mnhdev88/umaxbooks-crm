@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers'
-import { createClient } from '@/lib/supabase/server'
+import { getCurrentProfile } from '@/lib/supabase/auth'
 
 export const PREVIEW_COOKIE = 'portal_preview_lead_id'
 
@@ -13,16 +13,8 @@ export async function getPortalLeadId(): Promise<{
   isAdminPreview: boolean
   role: string | null
 }> {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { leadId: null, isAdminPreview: false, role: null }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, lead_id')
-    .eq('id', user.id)
-    .single()
-
+  // Memoized per request, so the portal layout and page share one lookup.
+  const profile = await getCurrentProfile()
   if (!profile) return { leadId: null, isAdminPreview: false, role: null }
 
   if (profile.role === 'client') {

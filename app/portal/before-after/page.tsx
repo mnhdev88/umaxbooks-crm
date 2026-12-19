@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { GitCompare } from 'lucide-react'
 import { BeforeAfterComparison, BeforeAfterMetric } from '@/types'
@@ -6,7 +7,7 @@ import { getPortalLeadId } from '@/lib/portal-context'
 
 export default async function PortalBeforeAfterPage() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { leadId } = await getPortalLeadId()

@@ -19,12 +19,44 @@ const TRACKED_ACTIONS = [...EMAIL_ACTIONS, CALL_ACTION]
 const CHUNK = 100
 
 /**
+ * Email/call badge flags for every Contacted lead the signed-in user can see.
+ *
+ * One request via pipeline_activity_flags() (migration 131). The per-100-leads
+ * lookup below needed ~59 requests per board load at ~5.9k Contacted leads and was
+ * the most expensive application query in the project. It stays only as the fallback
+ * for a database that doesn't have the function yet.
+ */
+export async function fetchActivityFlags(
+  supabase: SupabaseClient<any, any, any>,
+  leadIds: string[],
+): Promise<ActivityMap> {
+  if (!leadIds.length) return {}
+
+  const { data, error } = await supabase.rpc('pipeline_activity_flags')
+  if (error) {
+    // PGRST202 = function not found. Anything else is a real failure, and fanning
+    // out ~59 requests at a struggling database would make it worse.
+    if (error.code !== 'PGRST202') throw error
+    return fetchActivityFlagsBatched(supabase, leadIds)
+  }
+
+  const flags = data as { email: string[]; call: string[] }
+  const map: ActivityMap = {}
+  for (const id of flags.email) map[id] = { emailSent: true, callLogged: false }
+  for (const id of flags.call) {
+    if (map[id]) map[id].callLogged = true
+    else map[id] = { emailSent: false, callLogged: true }
+  }
+  return map
+}
+
+/**
  * Which Contacted leads have had an email sent / a call logged, for the pipeline badges.
  * Batched so the request URL can't outgrow the gateway limit no matter how many leads
  * are in play. Throws on failure — callers should surface it rather than silently
  * rendering every badge as "off", which is what the old swallowed error did.
  */
-export async function fetchActivityFlags(
+async function fetchActivityFlagsBatched(
   supabase: SupabaseClient<any, any, any>,
   leadIds: string[],
 ): Promise<ActivityMap> {

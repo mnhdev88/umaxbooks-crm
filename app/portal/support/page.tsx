@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { LifeBuoy } from 'lucide-react'
 import { SupportRequestForm } from '@/components/portal/SupportRequestForm'
@@ -20,7 +21,7 @@ const TYPE_LABEL: Record<string, string> = {
 
 export default async function PortalSupportPage() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { leadId } = await getPortalLeadId()

@@ -1,16 +1,14 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { getCurrentProfile, getCurrentUser } from '@/lib/supabase/auth'
 import { PortalShell } from '@/components/portal/PortalShell'
 import { Profile } from '@/types'
 import { getPortalLeadId } from '@/lib/portal-context'
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles').select('*').eq('id', user.id).single()
+  const profile = await getCurrentProfile()
 
   if (!profile) redirect('/login')
 

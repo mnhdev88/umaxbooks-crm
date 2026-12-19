@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { SCOPE_DEFAULTS, DEFAULT_BUILD_ITEMS, sanitizeBuildItems } from '@/lib/scope-pdf'
 import { sanitizeScopeItems, CONTRACT_PACKAGES } from '@/lib/contract-plan'
@@ -27,7 +28,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10)
  */
 async function authorize(leadId: string) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()

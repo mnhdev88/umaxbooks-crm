@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Lead, Profile, DealClosing } from '@/types'
@@ -7,15 +8,13 @@ import { DemoCloseClient } from '@/components/demo-close/DemoCloseClient'
 export default async function DemoClosePage() {
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
-  if (!profile) redirect('/login')
-  if (profile.role === 'agent' || profile.role === 'developer') redirect('/')
-
-  // Leads where demo is built (Demo Scheduled / Demo Done) — not yet closed or lost
-  const { data: leads } = await supabase
+  const [{ data: profile }, { data: leads }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    // Leads where demo is built (Demo Scheduled / Demo Done) — not yet closed or lost
+    supabase
     .from('leads')
     .select(`
       *,
@@ -27,7 +26,10 @@ export default async function DemoClosePage() {
       deal_closings(id, outcome, payment_type, token_amount, payment_method, services, start_date, end_date, client_phone, client_email, revision_notes, closing_call_notes, lost_reason, re_nurture_date, prep_checklist, closed_at)
     `)
     .in('status', ['Demo Scheduled', 'Demo Done', 'Revision', 'Closed Won', 'Lost'])
-    .order('updated_at', { ascending: false })
+    .order('updated_at', { ascending: false }),
+  ])
+  if (!profile) redirect('/login')
+  if (profile.role === 'agent' || profile.role === 'developer') redirect('/')
 
   // Sort sub-arrays — latest first
   const processedLeads = (leads || []).map((lead: any) => ({
@@ -41,16 +43,11 @@ export default async function DemoClosePage() {
   // Build lookup maps keyed by lead_id for before/after data
   const leadIds = processedLeads.map((l: any) => l.id)
 
-  const { data: comparisons } = await supabase
-    .from('before_after_comparisons')
-    .select('*')
-    .in('lead_id', leadIds.length > 0 ? leadIds : ['00000000-0000-0000-0000-000000000000'])
-
-  const { data: metrics } = await supabase
-    .from('before_after_metrics')
-    .select('*')
-    .in('lead_id', leadIds.length > 0 ? leadIds : ['00000000-0000-0000-0000-000000000000'])
-    .order('sort_order')
+  const lookupIds = leadIds.length > 0 ? leadIds : ['00000000-0000-0000-0000-000000000000']
+  const [{ data: comparisons }, { data: metrics }] = await Promise.all([
+    supabase.from('before_after_comparisons').select('*').in('lead_id', lookupIds),
+    supabase.from('before_after_metrics').select('*').in('lead_id', lookupIds).order('sort_order'),
+  ])
 
   // closings map
   const closingsMap: Record<string, DealClosing> = {}

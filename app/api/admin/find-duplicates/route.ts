@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { findDuplicateLeads, flagDuplicatesForReview, generateDuplicateReport } from '@/lib/duplicate-leads-cleanup'
 
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
     const supabase = await createClient()
 
     // Check auth
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

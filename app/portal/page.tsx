@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Globe2, Calendar, AlertTriangle } from 'lucide-react'
 import { LiveSite, Lead } from '@/types'
@@ -31,7 +32,7 @@ async function getExpiryWarnings(leadId: string, supabase: Awaited<ReturnType<ty
 
 export default async function PortalOverviewPage() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { leadId } = await getPortalLeadId()

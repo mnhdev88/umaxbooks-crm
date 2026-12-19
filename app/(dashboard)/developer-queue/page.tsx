@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
@@ -13,15 +14,12 @@ export default async function DeveloperQueuePage({ searchParams }: PageProps) {
   const supabase = await createClient()
   const { lead: initialLeadId, filter: initialFilter } = await searchParams
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   // Service client bypasses RLS — used only for lead lookups where the developer
   // role's RLS policy would otherwise hide leads in certain statuses (e.g. Callback Booked)
   const service = createServiceClient()
-
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
-  if (!profile) redirect('/login')
 
   const LEAD_SELECT = `
     *,
@@ -31,46 +29,47 @@ export default async function DeveloperQueuePage({ searchParams }: PageProps) {
     appointments(id, appointment_datetime, zoom_link, outcome_notes, client_requirements, created_at)
   `
 
-  const { data: leads } = await supabase
-    .from('leads')
-    .select(LEAD_SELECT)
-    .in('status', ['Demo Scheduled', 'Demo Done'])
-    .order('updated_at', { ascending: false })
-
-  // Fetch all approval statuses together
-  const [{ data: declinedApprovals }, { data: pendingApprovals }, { data: approvedApprovalsEarly }] = await Promise.all([
+  // Everything that doesn't depend on another result goes out together: each
+  // await is a full round trip to the DB.
+  const [
+    { data: profile }, { data: leads }, { data: agents }, { data: noteRows },
+    { data: declinedApprovals }, { data: pendingApprovals }, { data: approvedApprovals },
+  ] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    supabase
+      .from('leads')
+      .select(LEAD_SELECT)
+      .in('status', ['Demo Scheduled', 'Demo Done'])
+      .order('updated_at', { ascending: false }),
+    supabase
+      .from('profiles')
+      .select('*')
+      .in('role', ['agent', 'sales_agent', 'admin'])
+      .order('full_name'),
+    // Notes awaiting sales-manager approval must never reach the developer —
+    // filter explicitly, since parts of this page use the service client.
+    supabase
+      .from('audit_notes')
+      .select('id, lead_id, note, created_at, user_id, approval_status')
+      .eq('approval_status', 'approved')
+      .order('created_at', { ascending: true }),
     supabase.from('project_approvals').select('lead_id').eq('status', 'declined'),
     supabase.from('project_approvals').select('lead_id').eq('status', 'pending'),
     supabase.from('project_approvals').select('lead_id').eq('status', 'approved'),
   ])
+  if (!profile) redirect('/login')
 
   const existingLeadIds  = new Set((leads || []).map((l: any) => l.id))
   const rawDeclinedIds   = [...new Set((declinedApprovals || []).map((a: any) => a.lead_id))]
   const rawPendingIds    = new Set((pendingApprovals || []).map((a: any) => a.lead_id))
-  const rawApprovedIdsEarly = new Set((approvedApprovalsEarly || []).map((a: any) => a.lead_id))
+  const rawApprovedIds      = [...new Set((approvedApprovals || []).map((a: any) => a.lead_id))]
+  const rawApprovedIdSet    = new Set(rawApprovedIds)
 
   // Resubmitted = declined AND a new pending approval exists (developer re-uploaded demo)
   const rawResubmittedIds = rawDeclinedIds.filter(id => rawPendingIds.has(id))
 
   const newDeclinedIds = rawDeclinedIds
-    .filter(id => !existingLeadIds.has(id) && !rawPendingIds.has(id) && !rawApprovedIdsEarly.has(id))  // exclude resubmitted + approved
-
-  let declinedLeads: any[] = []
-  if (newDeclinedIds.length > 0) {
-    const { data } = await supabase
-      .from('leads')
-      .select(LEAD_SELECT)
-      .in('id', newDeclinedIds)
-      .eq('status', 'Audit Ready')
-      .order('updated_at', { ascending: false })
-    declinedLeads = data || []
-  }
-
-  const { data: agents } = await supabase
-    .from('profiles')
-    .select('*')
-    .in('role', ['agent', 'sales_agent', 'admin'])
-    .order('full_name')
+    .filter(id => !existingLeadIds.has(id) && !rawPendingIds.has(id) && !rawApprovedIdSet.has(id))  // exclude resubmitted + approved
 
   const processLeads = (list: any[]) => list.map((lead: any) => ({
     ...lead,
@@ -85,19 +84,42 @@ export default async function DeveloperQueuePage({ searchParams }: PageProps) {
     ),
   }))
 
-  // Fetch resubmitted leads (may be any status — use service client to bypass RLS)
-  let resubmittedLeads: any[] = []
   const newResubmittedIds = rawResubmittedIds.filter(id => !existingLeadIds.has(id))
-  if (newResubmittedIds.length > 0) {
-    const { data } = await service
-      .from('leads')
-      .select(LEAD_SELECT)
-      .in('id', newResubmittedIds)
-      .order('updated_at', { ascending: false })
-    resubmittedLeads = processLeads(data || [])
-  }
+  const newApprovedIds    = rawApprovedIds.filter(id => !existingLeadIds.has(id))
+  const NO_LEADS = Promise.resolve({ data: [] as any[] })
 
-  const allLeads = [...processLeads(leads || []), ...processLeads(declinedLeads), ...resubmittedLeads]
+  const [declinedRes, resubmittedRes, approvedRes] = await Promise.all([
+    newDeclinedIds.length > 0
+      ? supabase
+          .from('leads')
+          .select(LEAD_SELECT)
+          .in('id', newDeclinedIds)
+          .eq('status', 'Audit Ready')
+          .order('updated_at', { ascending: false })
+      : NO_LEADS,
+    // Resubmitted leads may be any status — use service client to bypass RLS
+    newResubmittedIds.length > 0
+      ? service
+          .from('leads')
+          .select(LEAD_SELECT)
+          .in('id', newResubmittedIds)
+          .order('updated_at', { ascending: false })
+      : NO_LEADS,
+    newApprovedIds.length > 0
+      ? supabase
+          .from('leads')
+          .select(LEAD_SELECT)
+          .in('id', newApprovedIds)
+          .order('updated_at', { ascending: false })
+      : NO_LEADS,
+  ])
+  const approvedLeads = processLeads(approvedRes.data || [])
+
+  const allLeads = [
+    ...processLeads(leads || []),
+    ...processLeads(declinedRes.data || []),
+    ...processLeads(resubmittedRes.data || []),
+  ]
 
   // Declined = has a declined approval, status is Audit Ready, NOT resubmitted, NOT approved
   const declinedLeadIds = allLeads
@@ -105,7 +127,7 @@ export default async function DeveloperQueuePage({ searchParams }: PageProps) {
       rawDeclinedIds.includes(l.id) &&
       l.status === 'Audit Ready' &&
       !rawPendingIds.has(l.id) &&
-      !rawApprovedIdsEarly.has(l.id)
+      !rawApprovedIdSet.has(l.id)
     )
     .map((l: any) => l.id)
 
@@ -114,38 +136,11 @@ export default async function DeveloperQueuePage({ searchParams }: PageProps) {
     allLeads.some((l: any) => l.id === id)
   )
 
-  // IDs of leads with an approved demo
-  const { data: approvedApprovals } = await supabase
-    .from('project_approvals')
-    .select('lead_id')
-    .eq('status', 'approved')
-
-  const rawApprovedIds = [...new Set((approvedApprovals || []).map((a: any) => a.lead_id))]
-  const newApprovedIds = rawApprovedIds.filter(id => !existingLeadIds.has(id))
-
-  let approvedLeads: any[] = []
-  if (newApprovedIds.length > 0) {
-    const { data } = await supabase
-      .from('leads')
-      .select(LEAD_SELECT)
-      .in('id', newApprovedIds)
-      .order('updated_at', { ascending: false })
-    approvedLeads = processLeads(data || [])
-  }
-
   // Leads with agent notes — status-independent, no FK join to avoid silent failures
   let agentNotesLeads: any[] = []
   let agentNotesLeadIds: string[] = []
   let auditNotifiedIds: string[] = []   // leads where Save & Notify Developer was clicked
   try {
-    // Notes awaiting sales-manager approval must never reach the developer —
-    // filter explicitly, since parts of this page use the service client.
-    const { data: noteRows } = await supabase
-      .from('audit_notes')
-      .select('id, lead_id, note, created_at, user_id, approval_status')
-      .eq('approval_status', 'approved')
-      .order('created_at', { ascending: true })
-
     if (noteRows?.length) {
       // Fetch author names separately to avoid FK join failures
       const authorIds = [...new Set(noteRows.map((n: any) => n.user_id).filter(Boolean))]
@@ -234,16 +229,26 @@ export default async function DeveloperQueuePage({ searchParams }: PageProps) {
     allQueueLeads.some((l: any) => l.id === id)
   )
 
-  // Fetch contact notes written by sales agents / agents for all leads in the queue
-  try {
-    const allQueueLeadIds = allQueueLeads.map((l: any) => l.id)
-    if (allQueueLeadIds.length > 0) {
-      const { data: salesNotes } = await supabase
-        .from('lead_contact_notes')
-        .select('id, lead_id, note, contact_date, created_at, author:profiles!user_id(full_name, role)')
-        .in('lead_id', allQueueLeadIds)
-        .order('created_at', { ascending: true })
+  // Contact notes and build claims for every lead in the queue. A missing table
+  // comes back as an error with no data, so the queue still renders without it.
+  const allQueueLeadIds = allQueueLeads.map((l: any) => l.id)
+  const [{ data: salesNotes }, { data: builds }] = allQueueLeadIds.length > 0
+    ? await Promise.all([
+        supabase
+          .from('lead_contact_notes')
+          .select('id, lead_id, note, contact_date, created_at, author:profiles!user_id(full_name, role)')
+          .in('lead_id', allQueueLeadIds)
+          .order('created_at', { ascending: true }),
+        supabase
+          .from('demo_builds')
+          .select('lead_id, status, started_at, developer_id, developer:profiles(full_name)')
+          .in('lead_id', allQueueLeadIds),
+      ])
+    : [{ data: null }, { data: null }]
 
+  // Contact notes written by sales agents / agents
+  try {
+    if (allQueueLeadIds.length > 0) {
       if (salesNotes?.length) {
         const notesByLead = new Map<string, any[]>()
         for (const n of salesNotes) {
@@ -270,14 +275,8 @@ export default async function DeveloperQueuePage({ searchParams }: PageProps) {
   // shared and unfiltered, so without this two developers can unknowingly build
   // the same demo.
   try {
-    const ids = allQueueLeads.map((l: any) => l.id)
-    if (ids.length) {
-      const { data: builds } = await supabase
-        .from('demo_builds')
-        .select('lead_id, status, started_at, developer_id, developer:profiles(full_name)')
-        .in('lead_id', ids)
-
-      const byLead = new Map((builds || []).map((b: any) => [b.lead_id, b]))
+    if (builds?.length) {
+      const byLead = new Map(builds.map((b: any) => [b.lead_id, b]))
       for (const lead of allQueueLeads) {
         const b = byLead.get((lead as any).id)
         if (b) (lead as any).demo_build = b

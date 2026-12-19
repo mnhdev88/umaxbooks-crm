@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { PREVIEW_COOKIE } from '@/lib/portal-context'
 
 // req.url on Vercel uses the internal binding address (0.0.0.0:3000).
@@ -13,7 +14,7 @@ function origin(req: NextRequest): string {
 
 export async function GET(req: NextRequest) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return NextResponse.redirect(new URL('/login', origin(req)))
 
   const { data: profile } = await supabase

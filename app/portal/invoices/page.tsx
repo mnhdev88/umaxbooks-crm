@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { getPortalLeadId } from '@/lib/portal-context'
 import { Deal } from '@/types'
@@ -18,7 +19,7 @@ function formatCurrency(amount?: number) {
 
 export default async function InvoicesPage() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { leadId } = await getPortalLeadId()

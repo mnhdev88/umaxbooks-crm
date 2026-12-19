@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Header } from '@/components/layout/Header'
 import { Profile } from '@/types'
@@ -35,15 +36,11 @@ const STATUS_PILL: Record<string, string> = {
 export default async function ClientsPage() {
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles').select('*').eq('id', user.id).single()
-
-  if (!profile || profile.role !== 'admin') redirect('/')
-
-  const [{ data: liveSites }, { data: clientProfiles }] = await Promise.all([
+  const [{ data: profile }, { data: liveSites }, { data: clientProfiles }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
     supabase
       .from('live_sites')
       .select('lead_id, final_url, created_at, leads(id, company_name, name, email, status)')
@@ -54,6 +51,7 @@ export default async function ClientsPage() {
       .select('id, full_name, lead_id, created_at')
       .eq('role', 'client'),
   ])
+  if (!profile || profile.role !== 'admin') redirect('/')
 
   // Ascending order assigns stable IDs (CLT-001 = first client ever); reverse for newest-first display
   const rowsAsc = (liveSites ?? []) as LiveSiteRow[]

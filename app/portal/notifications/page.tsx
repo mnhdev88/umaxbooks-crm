@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { getCurrentUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
 import { Notification } from '@/types'
 import { NotificationsClient } from '@/components/notifications/NotificationsClient'
@@ -6,7 +7,7 @@ import { NotificationsClient } from '@/components/notifications/NotificationsCli
 export default async function PortalNotificationsPage() {
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) redirect('/login')
 
   const { data } = await supabase
